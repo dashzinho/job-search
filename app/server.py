@@ -1,0 +1,419 @@
+"""The app: a local web server (standard library only) over the same functions the command line uses.
+
+    python jobs.py serve [--port N] [--no-open]      -> http://127.0.0.1:8770
+
+Everything the page does goes through /api, so anything else (an agent, a script) can do the same.
+Security: binds to 127.0.0.1 only; a request that changes something must come from this page or carry the header
+X-Jobs: 1 (a web page elsewhere cannot make the browser send that), and must name this host.
+
+What the API will not do: send an application, press anything on a careers site, or switch on the standing
+"send without asking" rule. Those stay with the person (and, when a host program can check it, with their spoken yes)."""
+import json, mimetypes, os, re, threading, time, traceback, urllib.parse, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace as NS
+
+from . import assist as A, core as C, flow as F, interview as I, sources as SRC, writer as W
+
+PORT = int(os.environ.get("JOBS_PORT") or 8770)
+STATIC = os.path.join(C.DIR, "static")
+LOCK = threading.RLock()        # one change at a time
+PROFILE_FILES = {"layout": "layout.json", "criteria": "criteria.json", "answers": "answers.json", "facts": "facts.json", "projects": "projects.json", "style": "style.md"}
+
+
+class Bad(Exception):
+    def __init__(self, msg, code=400):
+        super().__init__(msg)
+        self.code = code
+
+
+def brief(e, accounts=None):
+    """a posting as a list shows it: everything but its text"""
+    tier, via = C.how_of(e, accounts)
+    return {**{k: v for k, v in e.items() if k not in ("text", "_how")}, "region": C.region_of(e.get("location")), "apply_via": via, "apply_tier": tier,
+            "has_documents": bool(e.get("cv") and os.path.isfile(e.get("cv") or ""))}
+
+
+def summary():
+    rows = C.ledger()
+    counts = {s: 0 for s in C.STATES}
+    for e in rows:
+        counts[e["state"]] = counts.get(e["state"], 0) + 1
+    setup = C.cmd_setup(NS())
+    answers = C.rj(C.ANSWERS, {})
+    return {"counts": counts, "regions": [{"key": k, "name": n, "note": note} for k, n, note, _ in C.regions()],
+            "rubric": C.rubric(), "min_fit": int(C.criteria().get("min_fit", 70)), "exclude": C.criteria().get("exclude") or [],
+            "setup_to_do": setup["to_do"], "rule": C.rule_now(), "hosted": C.HOST is not None,
+            "answers_missing": [k for k, v in answers.items() if not k.startswith("_") and not str(v).strip()],
+            "questions_open": [q for q, v in (answers.get("_questions") or {}).items() if not str(v).strip()],
+            "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
+            "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
+            "writer": W.agent()[0], "writing": {k: v for k, v in W.STATE.items() if v.get("running") and k not in ("judge", "sources") and not k.startswith("draft-")},
+            "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
+
+
+def postings(q):
+    rows = C.ledger()
+    accounts = C.rj(C.ACCOUNTS, [])
+    states = set(filter(None, (q.get("state") or "").split(",")))
+    text = C.fold(q.get("q") or "")
+    out = []
+    for e in rows:
+        if states and e["state"] not in states:
+            continue
+        if q.get("source") and e.get("source") != q["source"]:
+            continue
+        if text and text not in C.fold(" ".join(str(e.get(k) or "") for k in ("title", "company", "location", "why"))):
+            continue
+        b = brief(e, accounts)
+        if q.get("region") and b["region"] != q["region"]:
+            continue
+        out.append(b)
+    order = q.get("sort") or "fit"
+    if order == "easy":
+        out.sort(key=lambda b: (b["apply_tier"], -(b.get("fit") or 0)))
+    elif order == "new":
+        out.sort(key=lambda b: -(b.get("found") or 0))
+    else:
+        out.sort(key=lambda b: (-(b.get("fit") if b.get("fit") is not None else -1), -(b.get("found") or 0)))
+    total = len(out)
+    limit = max(1, min(2000, int(q.get("limit") or 300)))
+    return {"postings": out[:limit], "total": total, "sources": sorted({e.get("source") or "" for e in rows})}
+
+
+def posting(pid):
+    rows, e = C.find(pid)
+    b = brief(e)
+    b["text"] = e.get("text") or ""
+    folder = e.get("folder") or ""
+    b["writing"] = W.STATE.get(e["id"])
+    b["files"] = sorted(n for n in os.listdir(folder)) if folder and os.path.isdir(folder) else []
+    b["site_notes"] = C.notes_of(C.host_of((e.get("apply") or {}).get("url") or e.get("url") or "")) or None if (e.get("apply") or {}).get("url") or e.get("url") else None
+    return b
+
+
+def set_state(pid, state, **more):
+    rows, e = C.find(pid)
+    e.update({"state": state, **more})
+    C.save_ledger(rows)
+    return brief(e)
+
+
+def run_search(body):
+    if C.PROGRESS["running"]:
+        raise Bad("a search is already running", 409)
+    C.PROGRESS.update({"running": True, "step": "starting", "found": 0, "started": int(time.time()), "done": 0, "say": "", "error": ""})
+
+    def work():
+        try:
+            r = C.cmd_search(NS(query=body.get("query") or "", region=body.get("region") or "", source=body.get("source") or "", days=int(body.get("days") or 0)))
+            sites = []
+            for b in C.rj(C.BOARDS, []) if not body.get("query") else []:
+                if b.get("how") == "fetch":
+                    C.progress("your site: " + b["name"])
+                    try:
+                        x = C.cmd_board(NS(what="read", name=b["key"], url="", file=""))
+                        sites.append(f"{x.get('found', 0)} on {b['name']}")
+                    except Exception as ex:
+                        sites.append(f"{b['name']}: {str(ex)[:60]}")
+            C.PROGRESS["say"] = r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else "")
+            C.PROGRESS["errors"] = r.get("errors") or []
+            if body.get("judge") and W.agent()[1] and C.rubric():        # the same go: what came in is scored
+                j = F.judge_new(LOCK, note=lambda **k: C.progress(k.get("step") or "scoring") if k.get("step") else None)
+                C.PROGRESS["say"] = (C.PROGRESS["say"] + " " + j["say"]).strip()
+        except Exception as ex:
+            C.PROGRESS["error"] = str(ex)[:300]
+        finally:
+            C.PROGRESS.update({"running": False, "done": int(time.time())})
+    threading.Thread(target=work, daemon=True).start()
+    return {"started": True}
+
+
+def profile_get():
+    out = {}
+    for k, n in PROFILE_FILES.items():
+        try:
+            t = open(C.prof(n), encoding="utf-8-sig").read()
+        except OSError:
+            t = ""
+        out[k] = t if n.endswith(".md") else (json.loads(t) if t.strip() else {})
+    return out
+
+
+def profile_put(which, body):
+    if which not in PROFILE_FILES:
+        raise Bad("no such part of the profile", 404)
+    os.makedirs(C.PROFILE, exist_ok=True)
+    path = C.prof(PROFILE_FILES[which])
+    if which == "style":
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(str(body.get("text") or ""))
+        return {"saved": which}
+    value = body.get("value")
+    if not isinstance(value, dict):
+        raise Bad("value must be an object")
+    if which == "layout":
+        value = {k: v for k, v in value.items() if k in ("design", "accent", "sections", "titles", "headline", "letter")}
+    if which == "criteria":
+        for d in value.get("rubric") or []:
+            if not isinstance(d, dict) or not d.get("key") or not isinstance(d.get("weight", 1), (int, float)):
+                raise Bad("each rubric dimension needs a key and a numeric weight")
+        if not 0 <= int(value.get("min_fit", 70)) <= 100:
+            raise Bad("min_fit is 0 to 100")
+    C.wj(path, value)
+    return {"saved": which, **({"passed_over": C.sweep()} if which == "criteria" else {})}
+
+
+def api(method, path, q, body):
+    """(status, result). One place for every route, so the page and any other caller see the same thing."""
+    seg = [urllib.parse.unquote(s) for s in path.strip("/").split("/")][1:]      # after "api"
+    a = seg[0] if seg else ""
+    if method == "GET":
+        if a == "ping":      # which app answers here, and on whose data
+            return {"home": C.HOME, "pid": os.getpid()}
+        if a == "summary":
+            return summary()
+        if a == "postings" and len(seg) == 1:
+            return postings(q)
+        if a == "postings" and len(seg) == 2:
+            return posting(seg[1])
+        if a == "next":
+            return C.cmd_next(NS())
+        if a == "profile":
+            return profile_get()
+        if a == "setup":
+            return C.cmd_setup(NS())
+        if a == "interview":
+            return I.state()
+        if a == "materials":
+            return {"materials": A.index(), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
+                    "proposals": {k: A.proposal(k) for k in ("profile", "criteria")}, "writer": W.agent()[0]}
+        if a == "sites":
+            return {**C.cmd_board(NS(what="list", name="", url="", file="")), "looking": W.STATE.get("sources"), "suggested": SRC.last()}
+        if a == "accounts":
+            return {"accounts": C.rj(C.ACCOUNTS, [])}
+        if a == "search":
+            return dict(C.PROGRESS)
+        if a == "status":
+            return C.cmd_status(NS())
+        raise Bad("no such thing", 404)
+    if a == "interview" and method == "POST":     # setting up by talking (the model call is slow: not under the lock)
+        if len(seg) == 2 and seg[1] == "files":
+            return I.files_added(body.get("names"), LOCK)
+        if len(seg) == 2 and seg[1] == "restart":
+            return I.restart()
+        return I.turn(body.get("text"), LOCK)
+    if a == "ask" and method == "POST":           # a sentence from the person -> actions (the model call is slow: not under the lock)
+        return F.ask(body.get("text"), LOCK, run_search)
+    with LOCK:
+        if a == "postings" and len(seg) == 1 and method == "POST":
+            if not (body.get("title") and body.get("company")):
+                raise Bad("a posting needs at least a title and a company")
+            rows = C.ledger()
+            e, new = C.put(rows, body.get("url") or "", body["title"], body["company"], body.get("location") or "", body.get("source") or "added by hand", body.get("text") or "")
+            if new:
+                C.save_ledger(rows)
+            return {"id": e["id"], "state": e["state"], "already": not new, "why": e.get("why")}
+        if a == "postings" and len(seg) == 3 and method == "POST":
+            pid, act = seg[1], seg[2]
+            if act == "write":       # the CV and the letter, written here, checked, drawn (in the background)
+                return W.start(pid, LOCK)
+            if act == "judge":
+                sc = body.get("scores") or {}
+                return C.cmd_judge(NS(id=pid, fit=body.get("fit"), scores=",".join(f"{k}={v}" for k, v in sc.items()), out=body.get("out") or "", why=body.get("why") or "judged by hand"))
+            if act == "decline":
+                return C.cmd_decline(NS(id=pid, why=body.get("why") or ""))
+            if act == "restore":      # back to be judged again, whatever passed it over
+                rows, e = C.find(pid)
+                for k in ("declined", "twin"):
+                    e.pop(k, None)
+                e.update({"state": "new", "fit_before": e.get("fit"), "why_before": e.get("why")})
+                C.save_ledger(rows)
+                return brief(e)
+            if act == "applied":      # the person applied themselves and says so
+                note = (body.get("note") or "").strip()[:400]
+                return set_state(pid, "applied", applied_on=time.strftime("%Y-%m-%d"), by="by hand, marked in the app", proof=note or "marked as applied by hand")
+            if act == "needs":
+                return C.cmd_needs_him(NS(id=pid, why=body.get("why") or "needs you", at=body.get("at") or ""))
+            if act == "note":
+                rows, e = C.find(pid)
+                e["note"] = str(body.get("note") or "")[:2000]
+                C.save_ledger(rows)
+                return brief(e)
+            if act == "open-folder":
+                rows, e = C.find(pid)
+                folder = e.get("folder") or ""
+                if not os.path.isdir(folder):
+                    raise Bad("no folder for this posting yet", 404)
+                os.startfile(folder) if hasattr(os, "startfile") else webbrowser.open("file://" + folder)
+                return {"opened": folder}
+            raise Bad("no such action", 404)
+        if a == "materials" and method == "POST" and len(seg) == 1:      # a file (base64) or pasted text
+            import base64
+            data = base64.b64decode(body["data"]) if body.get("data") else None
+            return A.add(body.get("name") or "notes", data, body.get("kind") or "", body.get("text"))
+        if a == "materials" and len(seg) == 2 and method == "DELETE":
+            return A.remove(seg[1])
+        if a == "materials" and len(seg) == 3 and seg[2] == "kind" and method == "POST":
+            return A.set_kind(seg[1], body.get("kind"))
+        if a == "draft" and len(seg) == 2 and seg[1] in ("profile", "criteria") and method == "POST":
+            return A.start(seg[1], LOCK, **({"goal": str(body.get("goal") or "")} if seg[1] == "criteria" else {}))
+        if a == "accept" and len(seg) == 2 and seg[1] in ("profile", "criteria") and method == "POST":
+            r = A.accept_profile(body) if seg[1] == "profile" else A.accept_criteria(body)
+            I.accepted(seg[1])
+            return r
+        if a == "search" and method == "POST":
+            return run_search(body)
+        if a == "judge" and method == "POST":         # the app scores what waits, by itself
+            return F.start_judge(LOCK)
+        if a == "rejudge" and method == "POST":
+            return C.cmd_rejudge(NS(above=int(body.get("above") or 55)))
+        if a == "profile" and len(seg) == 2 and method in ("PUT", "POST"):
+            return profile_put(seg[1], body)
+        if a == "answers" and method == "POST":
+            if body.get("question"):
+                return C.cmd_answers(NS(what="set-question", key=body["question"], value=[str(body.get("value") or "")]))
+            return C.cmd_answers(NS(what="set", key=body.get("key"), value=[str(body.get("value") or "")]))
+        if a == "sources" and len(seg) == 2 and seg[1] == "suggest" and method == "POST":     # boards and employers that fit them, each one tried
+            return SRC.start(LOCK)
+        if a == "sites" and method == "POST" and len(seg) == 1:
+            return C.cmd_board(NS(what="add", name=body.get("name") or "", url=body.get("url") or "", file=""))
+        if a == "sites" and len(seg) == 2 and method == "DELETE":
+            return C.cmd_board(NS(what="remove", name=seg[1], url="", file=""))
+        if a == "sites" and len(seg) == 3 and seg[2] == "read" and method == "POST":
+            return C.cmd_board(NS(what="read", name=seg[1], url="", file=""))
+        if a == "rule" and len(seg) == 2 and seg[1] == "stop" and method == "POST":
+            return C.cmd_allow(NS(what="stop", a_day=0, until="", confirm=""))
+        if a == "export" and method == "POST":
+            return C.book()
+    raise Bad("no such thing", 404)
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"      # on Windows "reuse" lets a second program take a port that is in use: never
+    daemon_threads = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "JobSearch"
+
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, kind="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")
+
+    def may_change(self):
+        if self.headers.get("X-Jobs") == "1":
+            return True
+        origin = self.headers.get("Origin") or ""
+        return bool(origin) and urllib.parse.urlparse(origin).hostname in ("127.0.0.1", "localhost")
+
+    def handle_any(self, method):
+        u = urllib.parse.urlparse(self.path)
+        q = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query).items()}
+        try:
+            if not self.local():
+                raise Bad("this app answers on 127.0.0.1 only", 403)
+            if u.path.startswith("/api/preview/") and method == "GET":      # how their documents look, drawn from their facts
+                look = {k: q[k] for k in ("design", "accent") if q.get(k)}
+                return self.send(200, C.preview("letter" if "letter" in u.path else "cv", look), "application/pdf")
+            if u.path.startswith("/api/file/") and method == "GET":
+                return self.file(u.path, q)
+            if u.path.startswith("/api/"):
+                body = {}
+                if method != "GET":
+                    if not self.may_change():
+                        raise Bad("a change must come from the app's own page, or carry the header X-Jobs: 1", 403)
+                    n = int(self.headers.get("Content-Length") or 0)
+                    if n > 22_000_000:
+                        raise Bad("too large", 413)
+                    raw = self.rfile.read(n) if n else b""
+                    body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+                    if not isinstance(body, dict):
+                        raise Bad("the body is a JSON object")
+                res = api(method, u.path, q, body)
+                return self.send(200, {"ok": res.pop("ok", True) if isinstance(res, dict) else True, **res})
+            if method != "GET":
+                raise Bad("no such thing", 404)
+            name = "index.html" if u.path in ("/", "") else u.path.lstrip("/")
+            full = os.path.normpath(os.path.join(STATIC, name))
+            if not full.startswith(os.path.normpath(STATIC)) or not os.path.isfile(full):
+                raise Bad("not found", 404)
+            with open(full, "rb") as f:
+                return self.send(200, f.read(), mimetypes.guess_type(full)[0] or "application/octet-stream")
+        except Bad as ex:
+            self.send(ex.code, {"ok": False, "error": str(ex)})
+        except Exception as ex:
+            if type(ex).__name__ in ("Refused", "AppError"):
+                return self.send(400, {"ok": False, "error": str(ex)})
+            if isinstance(ex, (ValueError, KeyError)) and method != "GET" and not isinstance(ex, json.JSONDecodeError):
+                traceback.print_exc()
+            self.send(400 if isinstance(ex, json.JSONDecodeError) else 500, {"ok": False, "error": f"{type(ex).__name__}: {str(ex)[:300]}"})
+
+    def file(self, path, q):
+        """a document of one posting (its CV, its letter): /api/file/ID/NAME, only from that posting's own folder"""
+        m = re.match(r"^/api/file/([0-9a-f]{4,16})/([^/\\]+)$", urllib.parse.unquote(path))
+        if not m:
+            raise Bad("not found", 404)
+        _, e = C.find(m.group(1))
+        folder = os.path.normpath(e.get("folder") or "")
+        full = os.path.normpath(os.path.join(folder, m.group(2)))
+        if not e.get("folder") or os.path.dirname(full) != folder or not os.path.isfile(full):
+            raise Bad("not found", 404)
+        with open(full, "rb") as f:
+            self.send(200, f.read(), mimetypes.guess_type(full)[0] or "application/octet-stream")
+
+    def do_GET(self):
+        self.handle_any("GET")
+
+    def do_POST(self):
+        self.handle_any("POST")
+
+    def do_PUT(self):
+        self.handle_any("PUT")
+
+    def do_DELETE(self):
+        self.handle_any("DELETE")
+
+
+def main(argv=()):
+    argv = list(argv)
+    port = PORT
+    if "--port" in argv:
+        port = int(argv[argv.index("--port") + 1])
+    srv = None
+    for p in range(port, port + 20):
+        try:
+            srv = Server(("127.0.0.1", p), Handler)
+            port = p
+            break
+        except OSError:
+            continue
+    if srv is None:
+        raise SystemExit("no free port near " + str(port))
+    url = f"http://127.0.0.1:{port}/"
+    C.wj(C.data("server.json"), {"url": url, "port": port, "pid": os.getpid(), "started": int(time.time())})
+    print(f"Job search is running at {url}  (close this window to stop)", flush=True)
+    if "--no-open" not in argv:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if C.rj(C.data("server.json"), {}).get("pid") == os.getpid():
+            try:
+                os.remove(C.data("server.json"))
+            except OSError:
+                pass

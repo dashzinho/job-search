@@ -1,0 +1,4 @@
+# The app itself, the search and the ranking need only Python 3.10+ (standard library).
+reportlab    # draws the CV and the letter as PDF
+openpyxl     # the Excel export
+pypdf        # reads a CV or a letter you give it as PDF

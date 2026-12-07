@@ -1,0 +1,18 @@
+{
+  "_": "What application forms ask again and again. Only the person fills these in (jobs.py answers set KEY \"value\"). A form question with no answer here is never guessed.",
+  "work_permit": "",
+  "nationality": "",
+  "notice_period": "",
+  "earliest_start": "",
+  "salary_expectation": "",
+  "current_salary": "",
+  "willing_to_relocate": "",
+  "address_street": "",
+  "address_postcode": "",
+  "address_city": "",
+  "date_of_birth": "",
+  "years_experience": "",
+  "how_did_you_hear": "",
+  "sign_off_name": "",
+  "_questions": {}
+}

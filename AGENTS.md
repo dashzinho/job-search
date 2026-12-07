@@ -1,0 +1,30 @@
+# For a coding agent working in this folder (Claude Code, Codex, ...)
+
+This folder is an app for one person's job search. They are probably not a programmer: do the technical part for
+them, say what you do in plain words, and ask before you install anything.
+
+## "Set this up" (the first time on this computer)
+
+1. Python 3.10 or newer must be there: `python --version` (or `python3`). Missing: tell them and offer to install it
+   the usual way for their system (winget, brew, apt); only with their yes.
+2. Ask once, then: `python -m pip install -r requirements.txt` (three small packages: PDFs, reading a PDF, Excel).
+3. `python jobs.py app` starts the app and opens it in their browser (http://127.0.0.1:8770). `start.bat` does the
+   same on Windows; offer to put a shortcut to it on their desktop.
+4. Tell them to answer the questions on the page: it sets itself up by talking with them and reads any CV or letter
+   they drop into it. They would rather talk to you: `python jobs.py setup` lists what is open; ask the same
+   things and write their answers where it says (`SKILL.md`).
+5. The app asks an agent on this computer for its words: it calls `claude` or `codex` by itself, without tools.
+   Check that one of them answers from a terminal; if they must sign in first, tell them how.
+6. When the page says they are set up, read `SKILL.md` and offer the first search. Job sites the app marked "read
+   in your browser" are yours to read (`python jobs.py board list`, then `board read NAME` for each): that needs a
+   browser tool; say so if you have none.
+
+## Every other time
+
+When they ask about jobs, applications, their CV or a motivation letter, read `SKILL.md` first and follow it: it
+says which command does what and what is never yours to decide (their facts, their answers, their yes before
+anything is sent, their passwords).
+
+Everything of theirs is in `.job-search` in their user folder (`jobs.py setup` prints where), outside this folder. Do not copy any of it anywhere else, and do not commit it.
+
+Changing the app itself: the code is in `app/`, the tests run with `python -m unittest discover tests`.

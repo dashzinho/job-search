@@ -1,0 +1,5 @@
+# everything that is one person's: postings, profile, accounts
+data/
+dist/
+__pycache__/
+*.pyc

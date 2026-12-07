@@ -1,0 +1,39 @@
+{
+  "_": "Everything true about the person: the ONLY source for a CV or a letter. Their words, from their CV or LinkedIn profile, confirmed by them. Nothing is ever added to make a check pass. email: the address applications are sent from. location: City, Country.",
+  "updated": "",
+  "source": "",
+  "name": "",
+  "location": "",
+  "phone": "",
+  "email": "",
+  "linkedin": "",
+  "github": "",
+  "experience": [
+    {
+      "employer": "",
+      "place": "",
+      "period": "2023 - present",
+      "roles": [
+        {
+          "title": "",
+          "period": "",
+          "bullets": [
+            "what they did, with the result"
+          ]
+        }
+      ]
+    }
+  ],
+  "education": [
+    {
+      "title": "",
+      "period": "",
+      "bullets": []
+    }
+  ],
+  "skills": {
+    "Domains": [],
+    "Tools": [],
+    "Languages": []
+  }
+}

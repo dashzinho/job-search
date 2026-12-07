@@ -1,0 +1,303 @@
+"""python -m unittest discover tests      (from the project folder; touches nothing in ./data)"""
+import json, os, shutil, sqlite3, sys, tempfile, threading, unittest, urllib.error, urllib.request
+from types import SimpleNamespace as NS
+
+HOME = tempfile.mkdtemp(prefix="jobs-test-")
+os.environ["JOBS_HOME"] = HOME                      # before the app is imported: it reads this once
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app import core as C, server as S, store      # noqa: E402
+
+CRITERIA = {
+    "goal": "work in supply planning", "country": "CH", "min_fit": 70,
+    "rubric": [{"key": "work", "name": "The work", "weight": 60, "guide": ""}, {"key": "reach", "name": "Within reach", "weight": 40, "guide": ""}],
+    "exclude": ["night shifts only"], "not": ["intern ", "ERP", "nurse"], "not_companies": ["Acme Consulting"],
+    "title_any": ["planner", "buyer", "AI", "analyst"], "places": ["Bern", "Basel"],
+    "regions": [{"key": "west", "name": "West", "words": ["bern", "thun"]}, {"key": "rest", "name": "Rest"}],
+    "folder": os.path.join(HOME, "applications"),
+}
+
+
+def reset():
+    for n in ("jobs.db", "jobs.db-wal", "jobs.db-shm", "accounts.json", "rule.json"):
+        try:
+            os.remove(C.data(n))
+        except OSError:
+            pass
+    shutil.rmtree(C.PROFILE, ignore_errors=True)
+    os.makedirs(C.PROFILE)
+    C.wj(C.prof("criteria.json"), CRITERIA)
+    C.wj(C.ANSWERS, {"work_permit": "", "notice_period": "3 months"})
+
+
+def add(title, company="Firm One", location="Bern", url="", text="some text"):
+    rows = C.ledger()
+    e, new = C.put(rows, url, title, company, location, "test", text)
+    C.save_ledger(rows)
+    return e, new
+
+
+class Store(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def test_only_what_changed_is_written(self):
+        a, _ = add("Planner Analyst")
+        b, _ = add("Buyer")
+        rows = C.ledger()
+        self.assertEqual(store.save(C.LEDGER, rows), 0)
+        rows[0]["note"] = "x"
+        self.assertEqual(store.save(C.LEDGER, rows), 1)
+
+    def test_two_writers_do_not_undo_each_other(self):
+        a, _ = add("Planner Analyst")
+        b, _ = add("Buyer")
+        mine = C.ledger()                                   # this program read both ...
+        other = store.one(C.LEDGER, b["id"])                # ... then another program changed b
+        other["state"] = "applied"
+        db = sqlite3.connect(C.LEDGER)
+        with db:
+            db.execute("UPDATE postings SET data = ?, state = 'applied' WHERE id = ?", (json.dumps(other), b["id"]))
+        db.close()
+        next(e for e in mine if e["id"] == a["id"])["note"] = "mine"
+        C.save_ledger(mine)                                 # saving a must not put the old b back
+        self.assertEqual(store.one(C.LEDGER, b["id"])["state"], "applied")
+        self.assertEqual(store.one(C.LEDGER, a["id"])["note"], "mine")
+
+    def test_found_again_is_not_taken_twice(self):
+        e, _ = add("Planner Analyst")
+        store.add(C.LEDGER, [{**e, "state": "new", "title": "changed"}])
+        self.assertEqual(store.one(C.LEDGER, e["id"])["title"], "Planner Analyst")
+
+
+class Filter(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def test_short_words_match_whole_only(self):
+        self.assertIsNone(C.plainly_not("International Planner Analyst", "Bern"))         # "intern " is not in International
+        self.assertIsNone(C.plainly_not("Enterprise Buyer", "Bern"))                   # ERP is not in enterprise
+        self.assertIn("intern", C.plainly_not("Buying Intern", "Bern"))
+        self.assertIn("ERP", C.plainly_not("ERP Analyst", "Bern"))
+
+    def test_title_must_say_something_when_searched(self):
+        self.assertIsNotNone(C.plainly_not("Airline Pilot", "Bern", searched=True))     # AI is not in airline
+        self.assertIsNone(C.plainly_not("AI Engineer", "Bern", searched=True))
+
+    def test_company_and_place(self):
+        self.assertIn("employer", C.plainly_not("Planner", "Bern", company="Acme Consulting AG"))
+        self.assertIn("outside", C.plainly_not("Planner", "Paris"))
+
+    def test_same_posting_from_two_boards_is_one(self):
+        a, new_a = add("Planner Analyst (80-100%)", "Firm One SA", url="https://a.example/1")
+        b, new_b = add("Planner Analyst", "Firm One", url="https://b.example/9")
+        self.assertTrue(new_a)
+        self.assertFalse(new_b)
+        self.assertEqual(a["id"], b["id"])
+
+    def test_region(self):
+        self.assertEqual(C.region_of("Thun, Switzerland"), "west")
+        self.assertEqual(C.region_of("Basel"), "rest")
+
+
+class Judging(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def judge(self, e, work, reach, out=""):
+        return C.cmd_judge(NS(id=e["id"], fit=None, scores=f"work={work},reach={reach}", out=out, why="because of the work"))
+
+    def test_fit_is_the_weighted_average(self):
+        e, _ = add("Planner Analyst")
+        r = self.judge(e, 10, 5)
+        self.assertEqual(r["fit"], 80)                       # (60*10 + 40*5) / 100 * 10
+        self.assertEqual(r["state"], "fit")
+
+    def test_below_the_floor_is_passed_over(self):
+        e, _ = add("Planner Analyst")
+        self.assertEqual(self.judge(e, 5, 5)["state"], "skipped")
+
+    def test_an_exclusion_wins_over_any_score(self):
+        e, _ = add("Planner Analyst")
+        r = self.judge(e, 10, 10, out="night shifts only")
+        self.assertEqual((r["state"], r["fit"]), ("skipped", 40))
+
+    def test_every_dimension_is_needed(self):
+        e, _ = add("Planner Analyst")
+        with self.assertRaises(C.Refused):
+            C.cmd_judge(NS(id=e["id"], fit=None, scores="work=9", out="", why="x"))
+        with self.assertRaises(C.Refused):
+            self.judge(e, 11, 5)
+
+    def test_rejudge_leaves_declined_ones_alone(self):
+        a, _ = add("Planner Analyst")
+        b, _ = add("Buyer")
+        self.judge(a, 10, 10)
+        self.judge(b, 10, 10)
+        C.cmd_decline(NS(id=b["id"], why="not for me"))
+        C.cmd_rejudge(NS(above=55))
+        self.assertEqual(store.one(C.LEDGER, a["id"])["state"], "new")
+        self.assertEqual(store.one(C.LEDGER, b["id"])["state"], "skipped")
+
+
+class Sending(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def test_no_standing_rule_can_be_set_alone(self):
+        """with no host program nothing can check a spoken yes, so no rule can exist"""
+        if C.HOST is not None:
+            self.skipTest("running under a host program")
+        with self.assertRaises(C.Refused):
+            C.cmd_allow(NS(what="rule", a_day=3, until="", confirm=""))
+        self.assertFalse(C.rule_now())
+
+
+class Api(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = S.Server(("127.0.0.1", 0), S.Handler)
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        reset()
+
+    def call(self, path, method="GET", body=None, headers=None):
+        h = {"X-Jobs": "1", "Content-Type": "application/json"} if headers is None else headers
+        req = urllib.request.Request(self.base + path, method=method, headers=h, data=None if method == "GET" else json.dumps(body or {}).encode())
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as ex:
+            with ex:
+                return ex.code, json.loads(ex.read())
+
+    def test_a_port_in_use_is_not_shared(self):
+        with self.assertRaises(OSError):
+            S.Server(("127.0.0.1", self.srv.server_address[1]), S.Handler)
+
+    def test_the_page_is_served(self):
+        with urllib.request.urlopen(self.base + "/", timeout=10) as r:
+            self.assertIn(b"<title>Job search</title>", r.read())
+
+    def test_a_posting_from_add_to_applied(self):
+        code, r = self.call("/api/postings", "POST", {"title": "Planner Analyst", "company": "Firm One", "location": "Bern", "text": "the posting"})
+        self.assertEqual((code, r["state"]), (200, "new"))
+        pid = r["id"]
+        self.assertEqual(self.call("/api/next")[1]["id"], pid)
+        code, r = self.call(f"/api/postings/{pid}/judge", "POST", {"scores": {"work": 9, "reach": 8}, "why": "close to the work"})
+        self.assertEqual((r["state"], r["fit"]), ("fit", 86))
+        code, r = self.call("/api/postings?state=fit&region=west")
+        self.assertEqual([p["id"] for p in r["postings"]], [pid])
+        self.assertNotIn("text", r["postings"][0])
+        self.assertEqual(self.call("/api/postings?state=fit&region=rest")[1]["total"], 0)
+        self.call(f"/api/postings/{pid}/note", "POST", {"note": "call them"})
+        self.call(f"/api/postings/{pid}/applied", "POST", {"note": "sent on their site"})
+        code, r = self.call("/api/postings/" + pid)
+        self.assertEqual((r["state"], r["note"], r["text"]), ("applied", "call them", "the posting"))
+        self.assertEqual(self.call("/api/summary")[1]["counts"]["applied"], 1)
+
+    def test_decline_and_restore(self):
+        pid = self.call("/api/postings", "POST", {"title": "Buyer", "company": "Firm Two"})[1]["id"]
+        self.assertEqual(self.call(f"/api/postings/{pid}/decline", "POST", {"why": "too far"})[1]["ok"], True)
+        self.assertEqual(self.call("/api/postings/" + pid)[1]["state"], "skipped")
+        self.call(f"/api/postings/{pid}/restore", "POST")
+        self.assertEqual(self.call("/api/postings/" + pid)[1]["state"], "new")
+
+    def test_a_ruled_out_title_is_passed_over_at_once(self):
+        r = self.call("/api/postings", "POST", {"title": "Nurse", "company": "Clinic"})[1]
+        self.assertEqual(r["state"], "skipped")
+
+    def test_a_change_needs_the_header_or_the_page(self):
+        code, r = self.call("/api/postings", "POST", {"title": "Buyer", "company": "X"}, headers={"Content-Type": "application/json"})
+        self.assertEqual(code, 403)
+        code, r = self.call("/api/postings", "POST", {"title": "Buyer", "company": "X"}, headers={"Origin": "https://elsewhere.example"})
+        self.assertEqual(code, 403)
+        code, r = self.call("/api/postings", "POST", {"title": "Buyer", "company": "X"}, headers={"Origin": self.base})
+        self.assertEqual(code, 200)
+
+    def test_another_host_name_is_refused(self):
+        code, r = self.call("/api/summary", headers={"Host": "evil.example"})
+        self.assertEqual(code, 403)
+
+    def test_nothing_here_sends_or_allows(self):
+        pid = self.call("/api/postings", "POST", {"title": "Buyer", "company": "Firm Two"})[1]["id"]
+        for path in (f"/api/postings/{pid}/apply", f"/api/postings/{pid}/send", "/api/rule", "/api/rule/start", "/api/allow"):
+            self.assertEqual(self.call(path, "POST", {"a_day": 5})[0], 404, path)
+        self.assertFalse(os.path.exists(C.RULE))
+
+    def test_profile_is_checked_before_it_is_kept(self):
+        code, _ = self.call("/api/profile/criteria", "PUT", {"value": {**CRITERIA, "min_fit": 400}})
+        self.assertEqual(code, 400)
+        code, _ = self.call("/api/profile/criteria", "PUT", {"value": {**CRITERIA, "rubric": [{"name": "no key"}]}})
+        self.assertEqual(code, 400)
+        code, _ = self.call("/api/profile/criteria", "PUT", {"value": {**CRITERIA, "min_fit": 60}})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("/api/summary")[1]["min_fit"], 60)
+        self.assertEqual(self.call("/api/profile/passwords", "PUT", {"value": {}})[0], 404)
+
+    def test_answers(self):
+        self.assertEqual(self.call("/api/summary")[1]["answers_missing"], ["work_permit"])
+        self.call("/api/answers", "POST", {"key": "work_permit", "value": "B"})
+        self.assertEqual(self.call("/api/summary")[1]["answers_missing"], [])
+
+    def test_only_a_postings_own_documents_are_served(self):
+        pid = self.call("/api/postings", "POST", {"title": "Buyer", "company": "Firm Two"})[1]["id"]
+        folder = os.path.join(HOME, "applications", "one")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "CV.pdf"), "wb") as f:
+            f.write(b"%PDF-1.4")
+        with open(os.path.join(HOME, "applications", "secret.txt"), "w") as f:
+            f.write("no")
+        rows, e = C.find(pid)
+        e["folder"] = folder
+        C.save_ledger(rows)
+        with urllib.request.urlopen(f"{self.base}/api/file/{pid}/CV.pdf", timeout=10) as r:
+            self.assertEqual(r.read(), b"%PDF-1.4")
+        for name in ("..%2Fsecret.txt", "..%5Csecret.txt", "nothing.pdf"):
+            self.assertEqual(self.call(f"/api/file/{pid}/{name}")[0], 404, name)
+
+    def test_own_sites(self):
+        code, r = self.call("/api/sites", "POST", {"name": "Some Firm careers", "url": "https://careers.example/jobs?q=planner"})
+        self.assertEqual(code, 200)
+        sites = self.call("/api/sites")[1]["sites"]
+        self.assertEqual(len(sites), 1)
+        self.assertEqual(self.call("/api/sites/" + sites[0]["key"], "DELETE")[0], 200)
+        self.assertEqual(self.call("/api/sites")[1]["sites"], [])
+        self.assertEqual(self.call("/api/sites", "POST", {"name": "bad", "url": "javascript:alert(1)"})[0], 400)
+
+
+def tearDownModule():
+    shutil.rmtree(HOME, ignore_errors=True)
+
+
+class EmployerBoards(unittest.TestCase):
+    """employers' own job boards (ats.py): told apart by their address; nothing is fetched here"""
+
+    def test_addresses(self):
+        from app import ats
+        for url, fam in (("https://boards.greenhouse.io/acme", "greenhouse"), ("https://job-boards.greenhouse.io/acme/jobs/1", "greenhouse"), ("https://jobs.lever.co/acme", "lever"),
+                         ("https://jobs.ashbyhq.com/acme", "ashby"), ("https://careers.smartrecruiters.com/Acme", "smartrecruiters"), ("https://apply.workable.com/acme/", "workable"),
+                         ("https://acme.jobs.personio.de/", "personio"), ("https://acme.recruitee.com/", "recruitee"), ("https://acme.wd3.myworkdayjobs.com/en-US/External", "workday")):
+            self.assertEqual(ats.detect(url)[0], fam, url)
+        self.assertEqual(ats.detect("https://www.acme.com/careers")[0], None)
+        self.assertEqual(ats.detect('<script src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>')[1].group(1), "acme")
+        m = ats.detect("https://acme.wd3.myworkdayjobs.com/en-US/External")[1]
+        self.assertEqual((m.group(1), m.group(2), m.group(3)), ("acme", "wd3", "External"))
+
+    def test_links_and_a_posting_page(self):
+        from app import core
+        page = '<a href="/job/123-analyst">Data Analyst</a><a href="/job/123-analyst"><img></a><a href="/about">About</a><a href="#top">Top</a>'
+        self.assertEqual(core.links_in(page, "https://x.example/list"), [("https://x.example/job/123-analyst", "Data Analyst"), ("https://x.example/about", "About")])
+        p = core.posting_of("<header>menu</header><h1>Data Analyst</h1><main><p>" + "We build dashboards. " * 20 + "</p></main>", "https://x.example/job/1")
+        self.assertEqual(p["title"], "Data Analyst")
+        self.assertNotIn("menu", p["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

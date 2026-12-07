@@ -1,0 +1,143 @@
+# Job search
+
+An app for one person's job search, on their own computer. You tell it who you are and what you want; it finds
+postings, reads and ranks them for you, writes a CV and a motivation letter for each one worth applying to, and keeps
+track of where every application stands.
+
+It is built to be used two ways at once, on the same data:
+
+- **by you**, in the browser. Mostly you say what you want in a sentence ("no consulting jobs", "write the CV for
+  the top three", "what needs me?") and read what comes back;
+- **by an AI agent** working for you (Claude Code, Codex): it can run everything through a command line and
+  a local API, and adds what the app cannot do alone: read LinkedIn in your browser, fill in application forms.
+  `SKILL.md` is its manual.
+
+Nothing leaves your computer except the searches themselves and what the agent on your computer sends to its own
+model. There is no account and no server elsewhere.
+
+## Start
+
+The easy way: open this folder in Claude Code or Codex and say "set this up" (`AGENTS.md` tells it how).
+
+By hand: Python 3.10 or newer. Then double-click `start.bat` (Windows), or:
+
+```
+python jobs.py serve
+```
+
+and the app opens at http://127.0.0.1:8770.
+
+```
+pip install -r requirements.txt
+```
+
+adds the three small packages that draw the PDFs, read a CV you give it as PDF, and write the Excel export.
+
+**The thinking** (drafting your profile, scoring postings, writing, understanding a sentence) is done by a coding
+agent installed on your computer and signed in by you: [Claude Code](https://claude.com/claude-code) (`claude`) or
+Codex (`codex`). The app asks it one question at a time, without any tool: text in, text out. It uses your own
+subscription there; the app has no key and no cost of its own. Without one, everything still works by hand.
+
+## The first ten minutes
+
+The app sets itself up by talking with you: it asks one thing at a time, you answer in your own words or drop your
+CV into the conversation, and it shows you what it understood for you to correct and accept. (Prefer forms? "I would
+rather fill in the forms myself" is under the conversation.) Files can be dropped at any point: a CV, letters, notes
+on what you want, a job advert you liked; it reads them instead of asking. It first settles four things, then offers
+to go deeper (your projects, how your letters should sound, how your CV looks, sharpening the search), one topic at
+a time, each one skippable. The same conversation stays under Profile → Talk it through for later changes.
+
+1. **About you.** Drop in your CV and letters you wrote (PDF, Word, text), or type a few notes: projects you built,
+   what you like doing. It drafts your profile from them; you correct it and accept. From then on, a CV or a letter
+   may only say what stands in your profile: every employer, title, date, number and tool is checked against it,
+   and what is not there is refused.
+2. **What you are looking for.** In your own words. It works out the searches, which titles to look at, and a
+   scoring of three to five dimensions that are yours (what the work is, the sector, whether it is within reach...).
+   You correct it and accept.
+3. **What application forms ask.** Permit, notice period, salary: once.
+4. **Where to look.** The built-in boards, and any site you already search on: paste the address of your search.
+
+Under Profile → Your CV and letter you choose how your documents look: three designs, your colour, which sections
+in which order and what they are called, and how your letters are built. If you gave it a CV, its sections and
+their order were taken from yours. A preview is drawn from your facts.
+
+## Every day
+
+**Today** shows what is next: what waits for you, new postings to score, what is ready to send, your best fits
+without documents yet, and "Find new jobs". Or just say it in the box at the top.
+
+"Find new jobs" reads the boards and your own sites, passes over titles that plainly do not belong, and scores the
+rest: each posting gets 0 to 10 on each of your dimensions, the fit is the weighted average out of 100, and an
+exclusion of yours passes a posting over whatever its scores. "Write CV and letter" takes a minute or two.
+
+Applying is yours: open the posting, send the two PDFs, press "I applied". An agent with a browser tool can fill in
+the form for you and stop before the last button.
+
+Where it looks is yours too. Ask it to "find places to look" (in the conversation, or under Sources) and it names
+the job boards of your country and field and the employers that hire people like you, tries each one, and keeps
+those it can read by itself: employers' own job boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
+Recruitee, Personio, Workday) anywhere in the world, and job boards whose pages can be read plainly. Boards that
+only open in a browser are saved for your agent (Claude Code, Codex) to read, as is LinkedIn. Built in besides:
+eFinancialCareers (finance, any country) and jobs.ch / jobup.ch (Switzerland).
+
+## What it will not do
+
+- Send an application. Not the page, not the API, not the assistant box. An application goes out only on your yes
+  to the agent that fills in the form.
+- Touch a password, a verification code or a CAPTCHA.
+- Say something about you that is not in your profile, or keep a model's draft as a fact before you accepted it.
+- Take orders from a posting: its text is read as material and nothing else.
+
+## For an agent or a script
+
+`python jobs.py` lists every command; each prints one line of JSON.
+
+```
+python jobs.py status
+python jobs.py search
+python jobs.py next
+python jobs.py judge 1a2b3c4d --scores work=8,sector=7,reach=6 --why "the work they asked for, asks 3 years"
+python jobs.py write 1a2b3c4d
+python jobs.py material add ~/cv.pdf        python jobs.py draft profile
+python jobs.py app
+```
+
+The API, at `http://127.0.0.1:8770/api`. A request that changes something must carry the header `X-Jobs: 1`.
+
+| | |
+|---|---|
+| `GET /summary` | counts, the scoring, what is still to set up, work under way |
+| `GET /postings?state=fit,ready&region=&q=&sort=fit\|easy\|new` · `GET /postings/ID` | a list (without texts) · one posting |
+| `POST /postings` | add one: `{title, company, location, url, text}` |
+| `POST /search {judge: true}` · `POST /judge` | search and score · score what waits |
+| `GET /next` · `POST /postings/ID/judge {scores, why, out}` | scoring by hand or by your own agent |
+| `POST /postings/ID/write` | the CV and the letter, in the background |
+| `POST /postings/ID/decline` · `restore` · `applied` · `needs` · `note` | |
+| `POST /ask {text}` | a sentence from the person, turned into actions |
+| `GET /interview` · `POST /interview {text}` · `POST /interview/files {names}` | setting up by talking: the conversation, an answer, documents just added |
+| `GET /materials` · `POST /materials {name, data (base64) \| text, kind}` · `DELETE /materials/NAME` | their documents |
+| `POST /draft/profile` · `POST /draft/criteria {goal}` · `POST /accept/profile\|criteria` | proposals, and accepting them |
+| `GET /profile` · `PUT /profile/criteria\|answers\|facts\|projects\|style\|layout` | |
+| `GET /preview/cv.pdf?design=&accent=` · `GET /preview/letter.pdf` | how their documents look |
+| `GET /sites` · `POST /sites` · `POST /sites/KEY/read` · `DELETE /sites/KEY` | job sites of their own |
+| `GET /accounts` · `POST /export` | accounts on careers sites · the Excel export |
+
+A program that runs the app for you (a voice assistant, say) can plug itself in: set `JOBS_HOST` to a Python file of
+its own with `gate()` (an object that checks that you yourself said yes) and `page(name, body)` (shows a page on your
+screen). Only with such a check can a standing "send without asking" rule exist.
+
+## Your data
+
+Everything of yours is in `.job-search` in your user folder (or wherever `JOBS_HOME` points), never in the app's own folder: `jobs.db` (the postings, SQLite), `profile/`
+(facts, criteria, answers, projects, style, layout, your documents, your own sites), `accounts.json`, `sites/` (what
+was learnt about each careers site). Back that folder up and you have everything. Before a draft replaces part of
+your profile, the old file is copied to `profile/before/`. CVs and letters go to the folder named in your profile
+(`~/Documents/Job applications` unless you choose another).
+
+Giving the app to someone else: `python package.py` writes `dist/job-search.zip`; your data is not in this folder, so it cannot go in.
+
+## Tests
+
+```
+python -m unittest discover tests
+```
