@@ -104,6 +104,9 @@ The actions you may use (any number, in order; leave the list empty when they on
 {"do": "restore", "id": "..."}                    a posting passed over goes back to be scored
 {"do": "applied", "id": "...", "note": "..."}     they say they applied to it themselves
 {"do": "note", "id": "...", "note": "..."}
+{"do": "stage", "id": "...", "stage": "replied|interview|offer|closed", "note": "what they said happened", "when": "the day of an interview, if said", "outcome": "rejected|withdrawn|no answer|accepted (only with closed)"}
+                                                  news on an application that was SENT (an id from APPLICATIONS): they heard back, got an interview, an offer, a no
+{"do": "stage", "id": "...", "event": "followed up", "note": "..."}      something they did on it that is not a new stage
 {"do": "criteria", "add": {"exclude": [], "not": [], "not_companies": [], "title_any": [], "searches": [], "places": []},
                    "remove": {"not": [], "not_companies": [], "title_any": [], "searches": [], "exclude": []},
                    "weights": {"<rubric key>": N}, "min_fit": N}       what they look for changed; only the parts that change
@@ -137,6 +140,8 @@ def state_for_ask():
             "exclude": c.get("exclude"), "not": c.get("not"), "not_companies": c.get("not_companies"),
             "THE SHORTLIST": [{"id": e["id"], "fit": e.get("fit"), "state": {"needs_him": "needs you"}.get(e["state"], e["state"]), "title": e["title"][:90], "company": e["company"][:50],
                                "where": e["location"][:40], "apply": C.how_of(e, accounts)[1], "has_documents": bool(e.get("cv"))} for e in open_],
+            "APPLICATIONS": [{"id": e["id"], "stage": C.stage_of(e), "title": e["title"][:90], "company": e["company"][:50], "sent": e.get("applied_on"), "days_without_news": C.waiting_days(e)}
+                             for e in rows if e["state"] == "applied" and C.stage_of(e) != "closed"][:40],
             "ANSWER KEYS": [k for k in ans if not k.startswith("_")], "answers_missing": [k for k, v in ans.items() if not k.startswith("_") and not str(v).strip()],
             "setup_still_to_do": [t["step"] for t in C.cmd_setup(NS())["to_do"]]}
 
@@ -190,6 +195,11 @@ def ask(text, lock, start_search):
                         e["note"] = str(a.get("note") or "")[:2000]
                         C.save_ledger(rows)
                         did.append(f"Noted on {e['title'][:60]}.")
+            elif do == "stage":
+                with lock:
+                    r = C.cmd_stage(NS(id=str(a.get("id") or ""), stage=str(a.get("stage") or ""), event=str(a.get("event") or ""), note=str(a.get("note") or ""), when=str(a.get("when") or ""), outcome=str(a.get("outcome") or "")))
+                did.append(r["say"][:1].upper() + r["say"][1:])
+                out["view"] = out["view"] or "pipeline"
             elif do == "criteria":
                 with lock:
                     c = C.criteria()

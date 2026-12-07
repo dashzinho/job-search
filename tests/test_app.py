@@ -152,6 +152,44 @@ class Sending(unittest.TestCase):
         self.assertFalse(C.rule_now())
 
 
+class AfterSending(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def sent(self, days_ago=0):
+        e, _ = add("Planner Analyst")
+        rows, e = C.find(e["id"])
+        e.update({"state": "applied", "applied_on": (C.dt.date.today() - C.dt.timedelta(days=days_ago)).isoformat()})
+        C.save_ledger(rows)
+        return e
+
+    def stage(self, e, **kw):
+        return C.cmd_stage(NS(id=e["id"], **{"stage": "", "event": "", "note": "", "when": "", "outcome": "", **kw}))
+
+    def test_an_application_moves_on_and_remembers(self):
+        e = self.sent()
+        self.assertEqual(C.stage_of(e), "applied")
+        self.stage(e, stage="interview", note="with the team lead", when="2030-01-15")
+        e = C.find(e["id"])[1]
+        self.assertEqual((e["stage"], e["when"], [x["what"] for x in e["history"]]), ("interview", "2030-01-15", ["applied", "interview"]))
+        with self.assertRaises(C.Refused):
+            self.stage(e, stage="closed")                           # how did it end?
+        self.stage(e, stage="closed", outcome="rejected")
+        self.assertEqual(C.find(e["id"])[1]["outcome"], "rejected")
+
+    def test_only_what_was_sent_has_stages(self):
+        e, _ = add("Buyer")
+        with self.assertRaises(C.Refused):
+            self.stage(e, stage="interview")
+
+    def test_silence_calls_for_a_follow_up_until_something_happens(self):
+        e = self.sent(days_ago=30)
+        self.assertTrue(C.follow_up_due(C.find(e["id"])[1]))
+        self.stage(e, event="followed up")
+        self.assertFalse(C.follow_up_due(C.find(e["id"])[1]))
+        self.assertFalse(C.follow_up_due(self.sent(days_ago=2)))
+
+
 class Api(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

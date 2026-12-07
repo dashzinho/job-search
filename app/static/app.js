@@ -34,6 +34,10 @@ const avatar = (name) => { let x = 0; for (const ch of String(name || "?")) x = 
 const ICONS = { today: "M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10", shortlist: "M5 6h14M5 12h14M5 18h9", pipeline: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z", passed: "M5 5l14 14M19 5 5 19", sources: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18", profile: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c1.2-3.500 4-5 7.5-5s6.3 1.5 7.5 5", spark: "M12 3l1.800 5.2L19 10l-5.2 1.800L12 17l-1.800-5.2L5 10l5.2-1.800z" };
 function icon(name) { const el = document.createElement("span"); el.className = "ic"; el.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ""}"/></svg>`; return el; }
 const STATE = { new: "To score", fit: "A fit", ready: "Documents ready", needs_him: "Needs you", applied: "Applied", skipped: "Passed over", failed: "Failed" };
+const stageChip = (p) => h("span", { class: "chip " + ({ replied: "warn", interview: "blue", offer: "good", closed: p.outcome === "accepted" ? "good" : "" }[p.stage] || "") }, p.stage === "closed" ? "Closed" + (p.outcome ? ": " + p.outcome : "") : ((S.stages.find((s) => s.key === p.stage) || {}).name || "Applied"));
+const lastMove = (p) => { const hst = p.history || []; return (hst[hst.length - 1] || {}).at || p.applied_on || ""; };
+const shortDay = (iso) => { const d = new Date(String(iso).slice(0, 10) + "T12:00:00"); return isNaN(d) ? String(iso || "") : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+const sentLine = (p) => p.stage === "interview" && p.when ? "Interview " + shortDay(p.when) : p.stage === "closed" ? "closed " + shortDay(lastMove(p)) : "sent " + shortDay(p.applied_on) + (p.waiting_days ? " · " + p.waiting_days + (p.waiting_days === 1 ? " day" : " days") + " without news" : "");
 const stateChip = (s) => h("span", { class: "chip " + ({ applied: "good", ready: "blue", needs_him: "warn", failed: "bad" }[s] || "") }, STATE[s] || s);
 const viaChip = (p) => h("span", { class: "chip " + (p.apply_tier === 0 ? "good" : p.apply_tier === 3 ? "warn" : ""), title: p.apply_via }, String(p.apply_via || "").split(" (")[0].split(",")[0]);
 const spin = (text) => h("span", { class: "small ink2" }, h("span", { class: "spin" }), text);
@@ -43,14 +47,15 @@ function button(label, fn, cls) { const b = h("button", { class: "btn " + (cls |
 // ============================================================== state of the page
 let S = null;                                   // /api/summary
 let view = location.hash.slice(1).split("/")[0] || "today";
-const ui = { region: "", sort: "fit", q: "", passedQ: "", tab: location.hash.split("/")[1] || "about", said: null, asking: false };
-const VIEWS = [["today", "Today"], ["shortlist", "Shortlist"], ["pipeline", "Pipeline"], ["passed", "Passed over"], ["sources", "Sources"], ["profile", "Profile"]];
+const ui = { sort: "fit", q: "", passedQ: "", places: [], tab: location.hash.split("/")[1] || "about", said: null, asking: false };
+const VIEWS = [["today", "Today"], ["shortlist", "Jobs"], ["pipeline", "Applications"], ["sources", "Sources"], ["profile", "Profile"]];
+const HOME_OF = { passed: "shortlist", judge: "shortlist" };          // pages that belong under one of the five
 const setupLeft = () => S.setup_to_do.filter((t) => t.area !== "sources" || true);
 const areaOpen = (a) => S.setup_to_do.some((t) => t.area === a);
 
 function nav() {
-  const c = S.counts, n = { shortlist: c.fit + c.ready + c.needs_him, pipeline: c.applied || undefined };
-  $("nav").replaceChildren(...VIEWS.map(([k, name]) => h("button", { class: view === k ? "on" : "", onclick: () => go(k) }, icon(k), h("span", { class: "lbl" }, name), n[k] !== undefined ? h("span", { class: "n" }, n[k]) : null,
+  const c = S.counts, n = { shortlist: c.fit + c.ready + c.needs_him, pipeline: S.in_progress || undefined };
+  $("nav").replaceChildren(...VIEWS.map(([k, name]) => h("button", { class: (HOME_OF[view] || view) === k ? "on" : "", onclick: () => go(k) }, icon(k), h("span", { class: "lbl" }, name), n[k] !== undefined ? h("span", { class: "n" }, n[k]) : null,
     k === "profile" && (S.setup_to_do.length || S.proposals.length) ? h("span", { class: "dot" }) : null)));
 }
 function go(v, tab) { view = v; if (tab) ui.tab = tab; location.hash = v === "profile" ? v + "/" + ui.tab : v; window.scrollTo(0, 0); render(); }
@@ -189,8 +194,8 @@ function hello() { const hr = new Date().getHours(); return (hr < 5 ? "Good even
 function row(p, extra) {
   return h("div", { class: "row", onclick: () => openPosting(p.id) }, avatar(p.company),
     h("div", { class: "who" }, h("div", { class: "t1" }, p.title), h("div", { class: "t2" }, p.company + (p.location ? " · " + p.location : ""))),
-    h("div", { class: "why c3" }, p.state === "needs_him" && p.needs ? "Needs you: " + p.needs : p.why || ""),
-    h("div", { class: "tags c3" }, p.state !== "fit" ? stateChip(p.state) : null, viaChip(p)),
+    h("div", { class: "why c3" }, p.state === "applied" ? sentLine(p) : p.state === "needs_him" && p.needs ? "Needs you: " + p.needs : p.why || ""),
+    h("div", { class: "tags c3" }, p.state === "applied" ? stageChip(p) : [p.state !== "fit" ? stateChip(p.state) : null, viaChip(p)]),
     h("div", { class: "c4", onclick: (e) => extra && e.stopPropagation() }, extra || null),
     fitBox(p.fit));
 }
@@ -222,8 +227,16 @@ async function vToday() {
   const needs = d.postings.filter((p) => p.state === "needs_him"), ready = d.postings.filter((p) => p.state === "ready"), fits = d.postings.filter((p) => p.state === "fit");
   const tile = (n, label, to, cls) => h("button", { class: "tile " + (cls || ""), onclick: to }, h("b", {}, n), h("span", {}, label));
   out.push(h("p", { class: "ink2" }, d.total ? "Here is where your search stands." : "Nothing on your shortlist yet."),
-    h("div", { class: "tiles" }, tile(fits.length + ready.length + needs.length, "open fits", () => go("shortlist")), tile(ready.length, "ready to send", () => go("pipeline"), ready.length ? "blue" : ""),
-      tile(needs.length, "waiting for you", () => go("shortlist"), needs.length ? "warn" : ""), tile(c.applied, "applied", () => go("pipeline"), c.applied ? "good" : "")));
+    h("div", { class: "tiles" }, tile(fits.length + ready.length + needs.length, "open fits", () => go("shortlist")), tile(ready.length, "ready to send", () => go("shortlist"), ready.length ? "blue" : ""),
+      tile(needs.length, "waiting for you", () => go("shortlist"), needs.length ? "warn" : ""), tile(S.in_progress, S.in_progress === 1 ? "application under way" : "applications under way", () => go("pipeline"), S.in_progress ? "good" : "")));
+
+  if (c.applied) { const sent = (await api("postings?state=applied&limit=1000")).postings;
+    const soon = sent.filter((p) => p.stage === "interview" && p.when && p.when >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.when < b.when ? -1 : 1));
+    const due = sent.filter((p) => p.follow_up_due);
+    if (soon.length) out.push(h("h2", {}, "Coming up"), h("div", { class: "list" }, soon.map((p) => row(p))));
+    if (due.length) out.push(h("h2", {}, "Worth a follow-up"), h("p", { class: "small ink2" }, `No news for ${S.follow_up_days} days or more. A short message often gets an answer.`),
+      h("div", { class: "list" }, due.map((p) => row(p, h("div", { class: "flex" }, button("I followed up", async () => { await api(`postings/${p.id}/stage`, "POST", { event: "followed up" }); toast("Noted"); render(); }, "sm"),
+        button("No answer", async () => { await api(`postings/${p.id}/stage`, "POST", { stage: "closed", outcome: "no answer" }); toast("Closed"); render(); }, "sm quiet")))))); }
 
   if (needs.length) out.push(h("h2", {}, "Waiting for you"), h("div", { class: "list" }, needs.map((p) => row(p, safeUrl(p.needs_at) ? h("a", { class: "btn sm", href: p.needs_at, target: "_blank", rel: "noopener noreferrer" }, "Open the page") : null))));
   if (S.questions_open.length) out.push(h("div", { class: "card" }, h("b", {}, "A form asked something only you can answer: "), S.questions_open[0], " ", h("button", { class: "btn sm", onclick: () => go("profile", "applying") }, "Answer")));
@@ -251,29 +264,106 @@ async function vToday() {
 }
 
 // ============================================================== shortlist, pipeline, passed over
+const jobsTabs = () => h("div", { class: "seg" }, [["shortlist", "Open"], ["passed", "Passed over"]].map(([k, name]) => h("button", { class: view === k ? "on" : "", onclick: () => go(k) }, name)));
+// The open fits. The map is the filter by place: click one town or several; the order and the words filter the same list.
 async function vShortlist() {
-  const d = await api("postings?" + new URLSearchParams({ state: "fit,ready,needs_him", sort: ui.sort, region: ui.region, q: ui.q, limit: 400 }));
-  const regions = S.regions.length > 1 ? h("div", { class: "seg" }, [["", "All"], ...S.regions.map((r) => [r.key, r.name])].map(([k, name]) => h("button", { class: ui.region === k ? "on" : "", onclick: () => { ui.region = k; render(); } }, name))) : null;
+  const [d, m] = await Promise.all([api("postings?" + new URLSearchParams({ state: "fit,ready,needs_him", sort: ui.sort, q: ui.q, limit: 400 })), api("map")]);
   const sort = h("div", { class: "seg" }, [["fit", "Best fit"], ["easy", "Easiest to apply"], ["new", "Newest"]].map(([k, name]) => h("button", { class: ui.sort === k ? "on" : "", onclick: () => { ui.sort = k; render(); } }, name)));
   const find = h("input", { type: "text", placeholder: "Filter…", value: ui.q, style: "width:190px", onchange: (e) => { ui.q = e.target.value; render(); } });
-  return [h("div", { class: "tools" }, h("h1", { style: "margin:0 10px 0 0" }, "Shortlist"), regions, sort, h("div", { class: "spacer" }), find, h("span", { class: "muted small" }, d.total + " open")),
-    h("div", { class: "list" }, d.postings.length ? d.postings.map((p) => row(p)) : h("div", { class: "empty" }, S.counts.new ? `Nothing scored a fit yet. ${S.counts.new} postings wait to be scored.` : "Nothing here yet."))];
+  const count = h("span", { class: "muted small" });
+  const head = h("div", { class: "tools" }, h("h1", { style: "margin:0 10px 0 0" }, "Jobs"), jobsTabs(), sort, h("div", { class: "spacer" }), find, count);
+  const none = () => h("div", { class: "empty" }, S.counts.new && !d.total ? `Nothing scored a fit yet. ${S.counts.new} postings wait to be scored.` : "Nothing here.");
+  const placeOf = {}; for (const pt of m.points) for (const x of pt.postings) placeOf[x.id] = pt.place;
+  const NOWHERE = "\u0000nowhere", lost = d.postings.filter((p) => !placeOf[p.id]).length;
+  ui.places = (ui.places || []).filter((x) => x === NOWHERE ? lost : m.points.some((pt) => pt.place === x));
+  const chosen = h("div", { class: "chosen" }), list = h("div", { class: "list" });
+  const show = () => { const here = new Set(ui.places);
+    const rows = here.size ? d.postings.filter((p) => here.has(placeOf[p.id] || NOWHERE)) : d.postings;
+    count.textContent = here.size ? `${rows.length} of ${d.total} open` : `${d.total} open`;
+    const chip = (label, off, on) => h("button", { class: "pick" + (on === false ? "" : " on"), onclick: off }, label, on === false ? null : h("span", { "aria-hidden": "true" }, "✕"));
+    chosen.replaceChildren(...[...ui.places.filter((x) => x !== NOWHERE).map((x) => chip(x.split(",")[0], () => { ui.places = ui.places.filter((y) => y !== x); map.pick(ui.places); show(); })),
+      lost ? chip(`No place · ${lost}`, () => { ui.places = here.has(NOWHERE) ? ui.places.filter((y) => y !== NOWHERE) : [...ui.places, NOWHERE]; show(); }, here.has(NOWHERE)) : null,
+      here.size ? h("button", { class: "btn quiet sm", onclick: () => { ui.places = []; map.pick([]); show(); } }, "Everywhere") : m.points.length ? h("span", { class: "small muted" }, "Click a town to see its jobs; click several to combine them.") : null,
+      m.looking ? h("span", { class: "small muted" }, "Still placing some jobs on the map…") : null].filter(Boolean));
+    list.replaceChildren(...(rows.length ? rows.map((p) => row(p)) : [none()])); };
+  const map = tileMap(m.points, (places) => { ui.places = [...places, ...(ui.places.includes(NOWHERE) ? [NOWHERE] : [])]; show(); }, m.outlines);
+  map.pick(ui.places); show();
+  if (m.looking) setTimeout(() => { if (view === "shortlist" && !typing() && !$("panel").classList.contains("on")) render(); }, 6000);
+  return [head, m.points.length ? map.el : null, chosen, list];
 }
+
+// a small map of its own, drawn here: the outline of each country the jobs are in, a bubble for each town. No map
+// service, no roads. Towns too close to tell apart share a bubble. Any number of bubbles can be chosen.
+function tileMap(points, onPick, outlines) {
+  const NS = "http://www.w3.org/2000/svg", H = 380, el = h("div", { class: "map", style: `height:${H}px` });
+  const svg = (tag, attrs, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); if (text !== undefined) n.textContent = text; return n; };
+  const merc = (lon, lat) => { const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180); return [lon / 360, -Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; };
+  let picked = new Set();
+  const draw = () => { const w = el.clientWidth; if (!w) return;
+    const pts = points.map((p) => merc(p.lon, p.lat)), rings = Object.values(outlines || {}).flat().map((r) => r.map(([x, y]) => merc(x, y)));
+    const frame = [...rings.flat(), ...pts]; if (!frame.length) return;                 // the countries and the towns set the frame
+    const x0 = Math.min(...frame.map((a) => a[0])), x1 = Math.max(...frame.map((a) => a[0])), y0 = Math.min(...frame.map((a) => a[1])), y1 = Math.max(...frame.map((a) => a[1]));
+    const pad = 40, k = Math.min((w - 2 * pad) / Math.max(1e-9, x1 - x0), (H - 2 * pad) / Math.max(1e-9, y1 - y0), 60000);
+    const ox = (w - (x1 - x0) * k) / 2 - x0 * k, oy = (H - (y1 - y0) * k) / 2 - y0 * k, at = ([x, y]) => [x * k + ox, y * k + oy];
+    const spots = [];
+    points.map((p, i) => ({ p, xy: at(pts[i]) })).sort((a, b) => b.p.postings.length - a.p.postings.length).forEach(({ p, xy }) => {
+      const s = spots.find((s) => Math.hypot(s.xy[0] - xy[0], s.xy[1] - xy[1]) < 30);
+      if (s) { s.places.push(p.place); s.n += p.postings.length; } else spots.push({ xy, places: [p.place], n: p.postings.length }); });
+    const g = svg("svg", { width: w, height: H, viewBox: `0 0 ${w} ${H}`, role: "group", "aria-label": "Where your jobs are" });
+    for (const r of rings) g.append(svg("path", { class: "land", d: "M" + r.map((a) => at(a).map((v) => v.toFixed(1)).join(",")).join("L") + "Z" }));
+    for (const s of spots) { const r = Math.round(13 + Math.min(13, Math.sqrt(s.n) * 4)), on = s.places.every((x) => picked.has(x)), some = !on && s.places.some((x) => picked.has(x));
+      const b = svg("g", { class: "pin" + (on ? " on" : some ? " some" : "") + (picked.size && !on && !some ? " dim" : ""), tabindex: 0, role: "button", "aria-pressed": on ? "true" : "false", "aria-label": `${s.places.join(", ")}: ${s.n} ${s.n === 1 ? "job" : "jobs"}` });
+      b.append(svg("circle", { cx: s.xy[0].toFixed(1), cy: s.xy[1].toFixed(1), r }), svg("text", { class: "n", x: s.xy[0].toFixed(1), y: (s.xy[1] + 4.5).toFixed(1), "text-anchor": "middle" }, s.n),
+        svg("text", { class: "name", x: (s.xy[0] + r + 7).toFixed(1), y: (s.xy[1] + 4.5).toFixed(1) }, s.places[0].split(",")[0] + (s.places.length > 1 ? " +" + (s.places.length - 1) : "")));
+      const go = () => { for (const x of s.places) on ? picked.delete(x) : picked.add(x); draw(); onPick([...picked]); };
+      b.addEventListener("click", go); b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+      g.append(b); }
+    el.replaceChildren(g); };
+  new ResizeObserver(draw).observe(el);
+  requestAnimationFrame(draw);
+  return { el, pick: (places) => { picked = new Set((places || []).filter((x) => points.some((p) => p.place === x))); draw(); } };
+}
+
+// ============================================================== applications: everything that was sent, and where it stands
 async function vPipeline() {
-  const [d, acc] = await Promise.all([api("postings?state=fit,ready,needs_him,applied,failed&limit=1000"), api("accounts")]);
-  const cols = [["fit", "A fit"], ["ready", "Documents ready"], ["needs_him", "Needs you"], ["applied", "Applied"]];
-  const board = h("div", { class: "cols" }, cols.map(([k, name]) => { const items = d.postings.filter((p) => p.state === k || (k === "needs_him" && p.state === "failed"));
-    return h("div", { class: "col" }, h("h3", {}, name, h("span", { class: "muted" }, items.length)), items.length ? items.map((p) => h("div", { class: "kard", onclick: () => openPosting(p.id) }, h("div", { class: "t1" }, p.title), h("div", { class: "t2" }, p.company),
-      h("div", { class: "small muted", style: "margin-top:4px" }, k === "applied" ? "sent " + (p.applied_on || "") : k === "needs_him" ? (p.needs || p.failed_why || "") : "fit " + Math.round(p.fit) + " · " + String(p.apply_via || "").split(" (")[0].split(",")[0]))) : h("div", { class: "small muted", style: "padding:6px" }, "None")); }));
-  const accounts = h("div", { class: "card flush" }, acc.accounts.length ? h("table", {}, h("tr", {}, ["Site", "Company", "Login", "Password", "Made"].map((x) => h("th", {}, x))),
-    acc.accounts.map((a) => h("tr", {}, h("td", {}, a.host), h("td", {}, a.company), h("td", {}, a.login), h("td", { class: "muted" }, a.password), h("td", {}, a.made)))) : h("div", { class: "empty" }, "No account on a careers site yet."));
-  return [h("div", { class: "tools" }, h("h1", { style: "margin:0" }, "Pipeline"), h("div", { class: "spacer" }), button("Export to Excel", async () => { const r = await api("export", "POST"); toast("Written: " + r.book); })), board,
-    h("h2", {}, "Accounts on careers sites"), h("p", { class: "muted small" }, "Site and login only. A password is never kept here."), accounts];
+  const [d, acc] = await Promise.all([api("postings?state=applied&limit=1000"), api("accounts")]);
+  const open = d.postings.filter((p) => p.stage !== "closed"), closed = d.postings.filter((p) => p.stage === "closed");
+  const head = h("div", { class: "tools" }, h("h1", { style: "margin:0" }, "Applications"), h("div", { class: "spacer" }), d.postings.length ? button("Export to Excel", async () => { const r = await api("export", "POST"); toast("Written: " + r.book); }, "quiet") : null);
+  const kard = (p) => h("div", { class: "kard" + (p.follow_up_due ? " due" : ""), onclick: () => openPosting(p.id) }, h("div", { class: "t1" }, p.title), h("div", { class: "t2" }, p.company),
+    h("div", { class: "small muted", style: "margin-top:4px" }, sentLine(p)), p.follow_up_due ? h("div", { class: "small", style: "color:var(--warn);margin-top:2px" }, "Worth a follow-up") : null);
+  const board = h("div", { class: "cols" }, S.stages.filter((s) => s.key !== "closed").map((s) => { const items = open.filter((p) => p.stage === s.key);
+    return h("div", { class: "col" }, h("h3", {}, s.name, h("span", { class: "muted" }, items.length)), items.length ? items.map(kard) : h("div", { class: "small muted", style: "padding:6px" }, "—")); }));
+  const out = [head];
+  if (!d.postings.length) out.push(h("div", { class: "card empty" }, h("div", {}, "Nothing sent yet."), h("div", { class: "small", style: "margin-top:6px" }, "When you have applied to a job, press “I applied” on it. From then on it is followed here: an answer, an interview, an offer."),
+    h("div", { style: "margin-top:14px" }, h("button", { class: "btn", onclick: () => go("shortlist") }, "See your jobs"))));
+  else out.push(h("p", { class: "ink2", style: "margin:-8px 0 16px" }, "Open one to say what happened: an answer, an interview, an offer. Or just tell the assistant."), board);
+  if (closed.length) out.push(h("details", { class: "fold" }, h("summary", {}, `Closed · ${closed.length}`), h("div", { class: "list", style: "margin-top:10px" }, closed.map((p) => row(p)))));
+  if (acc.accounts.length) out.push(h("details", { class: "fold" }, h("summary", {}, `Accounts on careers sites · ${acc.accounts.length}`), h("p", { class: "muted small" }, "Site and login only. A password is never kept here."),
+    h("div", { class: "card flush" }, h("table", {}, h("tr", {}, ["Site", "Company", "Login", "Password", "Made"].map((x) => h("th", {}, x))),
+      acc.accounts.map((a) => h("tr", {}, h("td", {}, a.host), h("td", {}, a.company), h("td", {}, a.login), h("td", { class: "muted" }, a.password), h("td", {}, a.made)))))));
+  return out;
+}
+// where one application stands: a click moves it on, with what happened
+function trackBox(p) {
+  if (p.state !== "applied") return null;
+  const box = h("div", { class: "card", style: "margin-bottom:14px" });
+  let pick = "";
+  const draw = () => { const note = h("input", { type: "text", placeholder: pick === "closed" ? "A word on it (optional)" : "What happened (optional)", style: "flex:1;min-width:160px" });
+    const when = pick === "interview" ? h("input", { type: "date", title: "The day of the interview" }) : null;
+    const outcome = pick === "closed" ? h("select", {}, S.outcomes.map((o) => h("option", { value: o }, o[0].toUpperCase() + o.slice(1)))) : null;
+    const save = async (body) => { await api(`postings/${p.id}/stage`, "POST", body); toast("Saved"); await openPosting(p.id); render(); };
+    box.replaceChildren(...[h("div", { class: "flex" }, h("b", {}, "Where it stands"), h("div", { class: "spacer" }), p.stage !== "closed" ? button("I followed up", () => save({ event: "followed up" }), "sm quiet") : null),
+      h("div", { class: "stagebar" }, S.stages.map((s) => h("button", { class: (p.stage === s.key ? "on " : "") + (pick === s.key ? "pick" : ""), onclick: () => { pick = pick === s.key || p.stage === s.key ? "" : s.key; draw(); } }, s.name))),
+      pick ? h("div", { class: "flex", style: "margin-top:10px" }, outcome, when, note, button("Save", () => save({ stage: pick, note: note.value, when: when ? when.value : "", outcome: outcome ? outcome.value : "" }), "primary sm")) : null,
+      h("ul", { class: "timeline" }, [...(p.history || [])].reverse().map((x) => h("li", {}, h("span", { class: "muted" }, shortDay(x.at)), h("span", {}, ((S.stages.find((s) => s.key === x.what) || {}).name || (x.what ? x.what[0].toUpperCase() + x.what.slice(1) : "")) + (x.outcome ? ": " + x.outcome : "") + (x.when ? " · on " + shortDay(x.when) : "")),
+        x.note ? h("span", { class: "ink2" }, x.note) : null)))].filter(Boolean)); };
+  draw();
+  return box;
 }
 async function vPassed() {
   const d = await api("postings?" + new URLSearchParams({ state: "skipped", sort: "new", q: ui.passedQ, limit: 300 }));
   const find = h("input", { type: "text", placeholder: "Search title, company, reason…", value: ui.passedQ, style: "width:300px", onchange: (e) => { ui.passedQ = e.target.value; render(); } });
-  return [h("div", { class: "tools" }, h("h1", { style: "margin:0 10px 0 0" }, "Passed over"), find, h("div", { class: "spacer" }), h("span", { class: "muted small" }, `showing ${d.postings.length} of ${d.total}`)),
+  return [h("div", { class: "tools" }, h("h1", { style: "margin:0 10px 0 0" }, "Jobs"), jobsTabs(), find, h("div", { class: "spacer" }), h("span", { class: "muted small" }, `showing ${d.postings.length} of ${d.total}`)),
     h("div", { class: "card flush" }, h("table", {}, h("tr", {}, ["Found", "Role", "Company", "Fit", "Why", ""].map((x) => h("th", {}, x))),
       d.postings.map((p) => h("tr", {}, h("td", { class: "muted small", style: "white-space:nowrap" }, day(p.found)), h("td", {}, h("a", { href: "#", onclick: (e) => { e.preventDefault(); openPosting(p.id); } }, p.title)), h("td", {}, p.company),
         h("td", {}, p.fit === null || p.fit === undefined ? "" : Math.round(p.fit)), h("td", { class: "small ink2" }, p.why || ""), h("td", {}, button("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); render(); }, "quiet sm"))))))];
@@ -525,7 +615,7 @@ async function openPosting(id, again) {
     !w.running && (w.refused || []).length ? h("ul", { class: "small muted", style: "margin:6px 0 0;padding-left:18px" }, w.refused.slice(0, 6).map((x) => h("li", {}, x))) : null) : null;
   if (w.running) { clearTimeout(writeT); writeT = setTimeout(() => { if (panel.classList.contains("on") && panel.dataset.id === p.id) openPosting(p.id, true); }, 2500); }
   panel.dataset.id = p.id;
-  const facts = h("dl", { class: "kv" }, h("dt", {}, "Status"), h("dd", {}, stateChip(p.state)), h("dt", {}, "How to apply"), h("dd", {}, viaChip(p)),
+  const facts = h("dl", { class: "kv" }, h("dt", {}, "Status"), h("dd", {}, p.state === "applied" ? stageChip(p) : stateChip(p.state)), h("dt", {}, "How to apply"), h("dd", {}, viaChip(p)),
     p.why ? [h("dt", {}, "Why"), h("dd", {}, p.why)] : null, p.needs ? [h("dt", {}, "Needs you"), h("dd", {}, p.needs)] : null,
     p.applied_on ? [h("dt", {}, "Applied"), h("dd", {}, p.applied_on + (p.by ? " · " + p.by : ""))] : null, p.proof ? [h("dt", {}, "Proof"), h("dd", {}, p.proof)] : null,
     h("dt", {}, "Found"), h("dd", {}, day(p.found) + " on " + (p.source || "?") + (p.published ? " · posted " + p.published : "")));
@@ -533,13 +623,13 @@ async function openPosting(id, again) {
   note.addEventListener("change", async () => { await api(`postings/${p.id}/note`, "POST", { note: note.value }); toast("Note saved"); });
   panel.replaceChildren(
     h("div", { class: "head" }, fitBox(p.fit, true), h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650;font-size:17px" }, p.title), h("div", { class: "t2" }, p.company + (p.location ? " · " + p.location : ""))), h("button", { class: "btn quiet", onclick: closePanel, "aria-label": "Close" }, "✕")),
-    h("div", { class: "body" }, writeBox, scoreBars(p) ? h("div", { class: "card", style: "margin:0 0 14px" }, scoreBars(p)) : null, facts, h("h3", {}, "Your note"), note,
+    h("div", { class: "body" }, trackBox(p), writeBox, scoreBars(p) ? h("div", { class: "card", style: "margin:0 0 14px" }, scoreBars(p)) : null, facts, h("h3", {}, "Your note"), note,
       S.rubric.length ? h("details", { style: "margin-top:14px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "Score it yourself"), h("div", { style: "margin-top:10px" }, judgeForm(p.id, p.scores, () => { closePanel(); render(); }))) : null,
       p.site_notes ? h("details", { style: "margin-top:10px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "What is known about this careers site"), h("div", { class: "posting small" }, p.site_notes.replace(/<!--.*?-->\s*/s, ""))) : null,
       h("h3", {}, "The posting"), h("div", { class: "posting" }, p.text || "(no text was kept)")),
     h("div", { class: "foot" }, applyUrl ? h("a", { class: "btn " + (p.state === "ready" ? "primary" : ""), href: applyUrl, target: "_blank", rel: "noopener noreferrer" }, p.state === "ready" ? "Apply on their site" : "Open the posting") : null,
       p.state !== "applied" ? act("I applied", async () => { await api(`postings/${p.id}/applied`, "POST", {}); toast("Marked as applied"); }) : null, h("div", { class: "spacer" }),
-      p.state !== "skipped" ? act("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) throw new Error("Left as it was"); await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); }, "quiet danger") : act("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); })));
+      p.state === "applied" ? null : p.state !== "skipped" ? act("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) throw new Error("Left as it was"); await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); }, "quiet danger") : act("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); })));
   panel.classList.add("on"); $("shade").classList.add("on"); $("shade").onclick = closePanel;
   if (scroll) panel.querySelector(".body").scrollTop = scroll;
   if (again && !w.running) { toast(w.error ? "It could not be written" : "The CV and the letter are written"); render(); }

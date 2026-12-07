@@ -208,7 +208,8 @@ class Documents(WithModel):
         m = self.model({"cv": {"headline": "As a Data Analyst at Acme I bring ten years at Google."}, "letter": LETTER}, {"cv": CV, "letter": LETTER})
         r = W.write(e["id"])
         self.assertEqual((r["state"], r["tries"]), ("ready", 2))        # the first try said what the facts do not: refused, then fixed
-        self.assertIn("THE CHECKER REFUSED", m.asked[1])
+        self.assertIn("stands at the top", m.asked[1])                # the top of the CV is taken from the letter, in a pass of its own
+        self.assertIn("THE CHECKER REFUSED", m.asked[2])
         self.assertTrue(os.path.isfile(r["cv"]) and os.path.isfile(r["letter"]))
 
     def test_what_stays_untrue_is_never_drawn(self):

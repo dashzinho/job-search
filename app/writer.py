@@ -34,14 +34,18 @@ The CV:
   THE FACTS), every word of it. It says what kind of role this is in natural words of that language (a German
   "Sachbearbeiter/in Einkauf und Logistik" becomes "a purchasing and logistics role"); it never pastes the posting's title, and never opens with a formula such as
   "Applying for the ... role:". It names the company once. It never states their current title or employer.
-  Shape: motivation first, proof second. The first sentence says what draws them to this kind of work, in a
-  concrete and personal way that is true of them (what they follow, do or studied: from THEIR PROJECTS AND
-  INTERESTS and the facts), not a list of skills. The second says they would be glad to put what they can do (two
-  or three things the posting asks, named plainly) to use in this kind of role at the company.
+  Shape: motivation first, proof second. The first sentence says, simply, what draws them to THIS kind of work
+  or this field: something they do at work, studied or follow that plainly matches what the posting is about. Say
+  it the way a person would say it across a table: no image, no clever turn ("tools that make figures check
+  themselves"), no anecdote. A side project is named only when it is the same kind of work as the posting; when
+  none is, do not reach for one: their work and studies carry it. The second sentence says they would be glad to
+  put what they can do (two or three things the posting asks, named plainly) to use in this kind of role at the
+  company. Read it back: if a stranger would find a sentence odd or would ask "what does that have to do with
+  this job?", write it again more plainly.
   Tone: a candidate offering, never ordering ("I would be glad to ...", "I am looking for the opportunity to ...").
   Never "I want a ... role at X", "I am seeking to join", or anything that reads as a demand. No inventory of
-  tools, no numbers of models or projects, at most 300 characters.
-  About 350 characters at most.
+  tools, no numbers of models or projects.
+  Three or four sentences, 600 characters at most.
 - roles: keyed by the role titles exactly as written in the facts. A role you leave out keeps its bullets from the
   facts. Put first what the posting asks for; drop what does not matter to it. A bullet stays their own bullet,
   reworded at most. It must all fit on ONE page.
@@ -118,6 +122,63 @@ def parse(text):
     return d["cv"], d["letter"]
 
 
+OPENING = """Below is a motivation letter one person wrote for one job posting. Write the short paragraph that stands at the top
+of their CV for this same application: a summary of the letter's important points. The letter is good; the top of
+the CV must sound like the same person.
+
+Three or four sentences, 380 to 600 characters in all, in this order:
+- What attracts them to this role, as the letter itself says it, in the letter's own plain words.
+- What they do today that applies to it: the one or two pieces of their work the letter leans on most, said as
+  work they do ("I automate ...", "I built ... that ... now use"), and how that carries over to this job. This is the
+  heart of it: a reader must see how their present skills fit the posting.
+- If the letter gives one, the interest or project that shows this is more than a job to them: one short sentence,
+  and only when it is the same kind of work or the same field as the posting. Otherwise leave it out.
+- They would be glad to do this at the company (its short everyday name, once).
+
+It is ONE paragraph that reads as a whole, not four statements in a row. Each sentence leads to the next: the
+second picks up what the first said ("That is what I do today: ..."), the last follows from what came before. No
+sentence that could be cut out without the reader noticing, and no fact dropped in on its own ("I also follow
+markets every day."): if the interest belongs, tie it to the role in the same sentence, or leave it out.
+
+How it must sound:
+- First person, the language of the letter. Nothing that is not in the letter.
+- Written by a person, not by a model. Sentences of different lengths. No three-part lists ("X, Y and Z") more
+  than once. No "not only ... but", no "passion", no "leverage", no "driven", no "proven", no "seamless", no
+  "bridge", no colon followed by a list, no dash asides. No phrase lifted from a posting or a policy that nobody
+  says aloud ("keeping a human review", "ensuring governance", "driving adoption").
+- Never the name of a current or past employer, a job title, a desk or a team. Never an order ("I want", "I am
+  seeking"). Say each sentence aloud in your head: if a person would not say it to another person, write it again.
+- THEIR OWN RULES, when given, win over these.
+
+Write three different versions for yourself, then keep the one a hiring manager would find the most natural. Answer
+with ONE JSON object and nothing else: {"headline": "..."}"""
+
+
+def opening(cv, letter, e, refused=()):
+    """the top of the CV, taken from the letter once the letter is written: the letter says it well, so the CV says the same"""
+    first = str(cv.get("headline") or "").strip()
+    paras = [str(p) for p in letter.get("paragraphs") or [] if str(p).strip()]
+    if not paras:
+        return first
+    try:
+        with open(C.prof("style.md"), encoding="utf-8-sig") as f:
+            style = f.read().strip()
+    except OSError:
+        style = ""
+    parts = [OPENING, "THE POSTING: " + json.dumps({k: e.get(k) for k in ("title", "company")}, ensure_ascii=False), "THE LETTER:\n" + "\n\n".join(paras)]
+    if style:
+        parts.append("THEIR OWN RULES:\n" + style)
+    if refused:
+        parts.append("A CHECKER REFUSED THE LAST ONE (" + first + "):\n- " + "\n- ".join(refused))
+    try:
+        text = ask("\n\n".join(parts))
+        d = json.loads(text[text.find("{"):text.rfind("}") + 1])
+        new = " ".join(str(d.get("headline") or "").split())
+    except Exception:
+        return first
+    return new if 40 <= len(new) <= 650 else first
+
+
 def brief(e):
     try:
         with open(C.prof("style.md"), encoding="utf-8-sig") as f:
@@ -163,6 +224,9 @@ def write(pid, lock=None, note=lambda **k: None):
             except ValueError as ex:
                 refused = [str(ex)]
                 continue
+            note(step="the opening of the CV", **{"try": n})
+            cv["headline"] = opening(cv, letter, e, [r for r in refused if "headline" in r.lower()])
+            last = json.dumps({"cv": cv, "letter": letter}, ensure_ascii=False)
             C.wj(os.path.join(work, "cv.json"), cv)
             C.wj(os.path.join(work, "letter.json"), letter)
             note(step="checking against your facts and drawing the PDFs", **{"try": n})

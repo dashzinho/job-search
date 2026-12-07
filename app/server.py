@@ -12,7 +12,7 @@ import json, mimetypes, os, re, threading, time, traceback, urllib.parse, webbro
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, flow as F, interview as I, sources as SRC, writer as W
+from . import assist as A, core as C, flow as F, geo as G, interview as I, sources as SRC, writer as W
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
@@ -30,7 +30,8 @@ def brief(e, accounts=None):
     """a posting as a list shows it: everything but its text"""
     tier, via = C.how_of(e, accounts)
     return {**{k: v for k, v in e.items() if k not in ("text", "_how")}, "region": C.region_of(e.get("location")), "apply_via": via, "apply_tier": tier,
-            "has_documents": bool(e.get("cv") and os.path.isfile(e.get("cv") or ""))}
+            "has_documents": bool(e.get("cv") and os.path.isfile(e.get("cv") or "")),
+            **({"stage": C.stage_of(e), "history": C.history_of(e), "waiting_days": C.waiting_days(e), "follow_up_due": C.follow_up_due(e)} if e.get("state") == "applied" else {})}
 
 
 def summary():
@@ -40,7 +41,9 @@ def summary():
         counts[e["state"]] = counts.get(e["state"], 0) + 1
     setup = C.cmd_setup(NS())
     answers = C.rj(C.ANSWERS, {})
-    return {"counts": counts, "regions": [{"key": k, "name": n, "note": note} for k, n, note, _ in C.regions()],
+    sent = [e for e in rows if e["state"] == "applied"]
+    return {"counts": counts, "in_progress": sum(1 for e in sent if C.stage_of(e) != "closed"), "follow_up": sum(1 for e in sent if C.follow_up_due(e)),
+            "stages": [{"key": k, "name": n} for k, n in C.STAGES], "outcomes": list(C.OUTCOMES), "follow_up_days": int(C.criteria().get("follow_up_days") or 10), "regions": [{"key": k, "name": n, "note": note} for k, n, note, _ in C.regions()],
             "rubric": C.rubric(), "min_fit": int(C.criteria().get("min_fit", 70)), "exclude": C.criteria().get("exclude") or [],
             "setup_to_do": setup["to_do"], "rule": C.rule_now(), "hosted": C.HOST is not None,
             "answers_missing": [k for k, v in answers.items() if not k.startswith("_") and not str(v).strip()],
@@ -176,6 +179,9 @@ def api(method, path, q, body):
             return postings(q)
         if a == "postings" and len(seg) == 2:
             return posting(seg[1])
+        if a == "map":            # the open postings by place
+            states = set(filter(None, (q.get("state") or "fit,ready,needs_him").split(",")))
+            return G.points([e for e in C.ledger() if e["state"] in states], LOCK)
         if a == "next":
             return C.cmd_next(NS())
         if a == "profile":
@@ -231,7 +237,10 @@ def api(method, path, q, body):
                 return brief(e)
             if act == "applied":      # the person applied themselves and says so
                 note = (body.get("note") or "").strip()[:400]
-                return set_state(pid, "applied", applied_on=time.strftime("%Y-%m-%d"), by="by hand, marked in the app", proof=note or "marked as applied by hand")
+                return set_state(pid, "applied", applied_on=time.strftime("%Y-%m-%d"), by="by hand, marked in the app", proof=note or "marked as applied by hand", stage="applied", outcome="", history=[])
+            if act == "stage":        # where an application stands, or something that happened on it
+                C.cmd_stage(NS(id=pid, stage=body.get("stage") or "", event=body.get("event") or "", note=body.get("note") or "", when=body.get("when") or "", outcome=body.get("outcome") or ""))
+                return brief(C.find(pid)[1])
             if act == "needs":
                 return C.cmd_needs_him(NS(id=pid, why=body.get("why") or "needs you", at=body.get("at") or ""))
             if act == "note":

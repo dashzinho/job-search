@@ -183,6 +183,15 @@ confirmation, an invitation, a refusal, a request for more. Say what came and no
 when it asks something). Never open a verification link or read out a code. Never answer, delete or archive anything
 unless told to in so many words.
 
+### After it is sent
+
+An application goes on after it is sent, and the app follows it (Applications in the page): `jobs.py stage ID
+--stage replied|interview|offer|closed --note "what happened"`; an interview takes `--when 2030-01-15`, closing takes
+`--outcome rejected|withdrawn|no answer|accepted`. Something that is not a new stage: `jobs.py stage ID --event
+"followed up"`. Move one only on what the person said or on a mail about it that you read: never guess. After some
+days without news (`follow_up_days` in criteria.json, 10 unless set) the app says a follow-up is worth it; whether
+to write one is theirs to decide, and nothing is sent without their yes.
+
 ### Their documents (permit, ID, diplomas)
 
 `criteria.json` `documents_folder` (inside the applications folder) holds them; the packet lists them as
@@ -191,9 +200,10 @@ or permit number anywhere.
 
 ### What they check
 
-The app: Today (what is next for them), Shortlist (the open fits with their scores and how one applies), Pipeline (what was sent, what waits for
-them, the accounts made: site and login, never a password), Passed over (with the reason, and a Restore button),
-Sources, Profile. They decline one there, or you do: `jobs.py decline ID --why ".."`. They applied to one
+The app: Today (what is next for them), Jobs (the open fits with their scores and how one applies, as a list or on
+a map; and what was passed over, with the reason and a Restore button), Applications (what was sent and where each
+stands: heard back, interview, offer, closed; and the accounts made: site and login, never a password), Sources,
+Profile. They decline one there, or you do: `jobs.py decline ID --why ".."`. They applied to one
 themselves: they mark it in the app. `jobs.py book` exports the same to "Job applications.xlsx" in the applications
 folder when they want a spreadsheet.
 

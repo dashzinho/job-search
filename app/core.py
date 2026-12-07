@@ -238,8 +238,8 @@ def check_cv(cv, f, e=None):
     if cv.get("headline"):
         h = str(cv["headline"]).strip()
         bad = unsupported(h, all_corpus)
-        if bad or len(h) > 350:
-            problems.append(f"headline: {'not in his facts: ' + ', '.join(bad) if bad else 'longer than 350 characters'}")
+        if bad or len(h) > 650:
+            problems.append(f"headline: {'not in his facts: ' + ', '.join(bad) if bad else 'longer than 650 characters'}")
         hf = fold(h)
         named = [n for x in f.get("experience", []) for n in [x.get("employer") or ""] + [r["title"] for r in x["roles"]]
                  if n and (fold(n) in hf or fold(n.split(" - ")[-1]) in hf
@@ -1365,6 +1365,62 @@ def cmd_setup(a):
             "how": "One question at a time, in order; write each answer into the profile file named, in his words. About ten minutes for someone new."}
 
 
+# ---------------------------------------------------------------- after it is sent
+# An application that was sent goes on: an answer, an interview, an offer, an end. `stage` says where it stands,
+# `history` what happened and when. Only the person (or their agent, on their word) moves it.
+
+STAGES = [("applied", "Applied"), ("replied", "Heard back"), ("interview", "Interview"), ("offer", "Offer"), ("closed", "Closed")]
+OUTCOMES = ("rejected", "withdrawn", "no answer", "accepted")
+
+
+def stage_of(e):
+    return e.get("stage") or "applied"
+
+
+def history_of(e):
+    return e.get("history") or ([{"at": e.get("applied_on") or "", "what": "applied", "note": ""}] if e.get("state") == "applied" else [])
+
+
+def waiting_days(e):
+    """days since anything last happened on an application that still waits for the other side"""
+    h = history_of(e)
+    try:
+        last = dt.date.fromisoformat(str(h[-1]["at"])[:10])
+    except (ValueError, IndexError, KeyError, TypeError):
+        return 0
+    return max(0, (dt.date.today() - last).days)
+
+
+def follow_up_due(e):
+    days = int(criteria().get("follow_up_days") or 10)
+    return e.get("state") == "applied" and stage_of(e) in ("applied", "replied") and waiting_days(e) >= days
+
+
+def cmd_stage(a):
+    """moves an application on, or notes something that happened: --stage, or --event "followed up" """
+    rows, e = find(a.id)
+    if e["state"] != "applied":
+        raise Refused(f"that posting is {e['state']}: only an application that was sent has stages (mark it applied first)")
+    stage, event = str(getattr(a, "stage", "") or "").strip(), " ".join(str(getattr(a, "event", "") or "").split())[:80]
+    note, when, outcome = " ".join(str(getattr(a, "note", "") or "").split())[:400], str(getattr(a, "when", "") or "").strip()[:40], str(getattr(a, "outcome", "") or "").strip()
+    if stage and stage not in dict(STAGES):
+        raise Refused("a stage is one of: " + ", ".join(k for k, _ in STAGES))
+    if not stage and not event:
+        raise Refused("say what happened: --stage, or --event")
+    if stage == "closed" and outcome not in OUTCOMES:
+        raise Refused("closing needs how it ended: " + ", ".join(OUTCOMES))
+    h = history_of(e)
+    h.append({"at": dt.date.today().isoformat(), "what": stage or event, "note": note, **({"when": when} if when else {}), **({"outcome": outcome} if stage == "closed" else {})})
+    e["history"] = h[-60:]
+    if stage:
+        e["stage"] = stage
+        e["outcome"] = outcome if stage == "closed" else ""
+        e["when"] = when if stage == "interview" else ""
+    save_ledger(rows)
+    name = dict(STAGES).get(stage, event)
+    return {"id": e["id"], "stage": stage_of(e), "say": f"{e['title']} at {e['company']}: {name.lower()}" + (f" ({outcome})" if stage == "closed" else "") + "."}
+
+
 def cmd_list(a):
     rows = [e for e in ledger() if not a.state or e["state"] == a.state]
     return {"postings": [{k: e.get(k) for k in ("id", "state", "fit", "title", "company", "location", "source", "why")} for e in sorted(rows, key=lambda e: -e.get("found", 0))[:a.limit]], "total": len(rows)}
@@ -1495,6 +1551,8 @@ def main():
     p = sub.add_parser("account"); p.add_argument("site"); p.add_argument("--company", default=""); p.add_argument("--login", required=True); p.add_argument("--password-kept", default="")
     p.add_argument("--made-by", default="the agent filled the form, he set the password"); p.add_argument("--verified", action="store_true"); p.add_argument("--sign-in", default="")
     sub.add_parser("book")
+    p = sub.add_parser("stage"); p.add_argument("id"); p.add_argument("--stage", default="", help="applied, replied, interview, offer, closed"); p.add_argument("--event", default="", help='something that happened without a new stage, e.g. "followed up"')
+    p.add_argument("--note", default=""); p.add_argument("--when", default="", help="the day of an interview"); p.add_argument("--outcome", default="", help="for closed: rejected, withdrawn, no answer, accepted")
     p = sub.add_parser("list"); p.add_argument("--state", default=""); p.add_argument("--limit", type=int, default=30)
     a = ap.parse_args()
     try:
@@ -1505,7 +1563,7 @@ def main():
         elif a.cmd == "add" and not (a.title and a.company):
             raise Refused("a posting needs at least --title and --company")
         elif a.cmd in ("search", "add", "next", "judge", "tailor", "show", "list", "status", "answers", "page",
-                       "allow", "apply", "applied", "needs-him", "decline", "failed", "question", "learn", "site", "account", "book", "rejudge", "setup", "style", "board"):
+                       "allow", "apply", "applied", "needs-him", "decline", "failed", "question", "learn", "site", "account", "book", "rejudge", "setup", "style", "board", "stage"):
             res = globals()["cmd_" + a.cmd.replace("-", "_")](a)
         else:
             res = {"commands": __doc__.split("\n\n")[1]}

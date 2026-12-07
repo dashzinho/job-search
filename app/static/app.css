@@ -142,6 +142,33 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);
 .col{background:var(--side);border-radius:16px;padding:12px}
 .col h3{margin:2px 6px 10px;display:flex;justify-content:space-between}
 .kard{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:11px 13px;margin-bottom:8px;cursor:pointer;box-shadow:var(--soft)}
+.kard.due{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+.fold{margin-top:22px}.fold summary{cursor:pointer;color:var(--ink2);font-weight:600;font-size:13px}
+.stagebar{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap}
+.stagebar button{flex:1;border:1px solid var(--border);background:var(--card);border-radius:9px;padding:6px 8px;cursor:pointer;color:var(--ink2);font-size:12.5px;font-weight:520;white-space:nowrap}
+.stagebar button:hover{border-color:var(--mute)}
+.stagebar button.on{background:var(--accent);border-color:transparent;color:#fff;font-weight:620}
+.stagebar button.pick{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.timeline{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:5px;font-size:13px}
+.timeline li{display:grid;grid-template-columns:62px auto 1fr;gap:10px;align-items:baseline}
+/* the map */
+.chosen{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 14px;min-height:28px}
+.pick{border:1px solid var(--border);background:var(--card);border-radius:20px;padding:3px 11px;font-size:12.5px;cursor:pointer;color:var(--ink2);display:inline-flex;gap:7px;align-items:center;font-weight:520}
+.pick.on{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent)}
+.pick span{font-size:10px;opacity:.7}
+.map .pin.dim circle{opacity:.45}.map .pin.dim .name{opacity:.6}
+.map .pin.some circle{fill:color-mix(in srgb,var(--accent) 55%,var(--ink))}
+.map{position:relative;border-radius:16px;border:1px solid var(--border);background:var(--card);box-shadow:var(--soft);overflow:hidden}
+.map svg{display:block}
+.map .land{fill:var(--chip);stroke:color-mix(in srgb,var(--ink) 16%,transparent);stroke-width:1;stroke-linejoin:round}
+.map .pin{cursor:pointer;outline:none}
+.map .pin circle{fill:var(--accent);stroke:var(--card);stroke-width:2.5;transition:r .12s}
+.map .pin:hover circle,.map .pin:focus-visible circle{filter:brightness(1.12)}
+.map .pin.on circle{fill:var(--ink)}
+.map .pin .n{fill:#fff;font-weight:700;font-size:12.5px;pointer-events:none}
+.map .pin.on .n{fill:var(--bg)}
+.map .pin .name{fill:var(--ink2);font-size:12px;font-weight:550;paint-order:stroke;stroke:var(--card);stroke-width:3.5px;stroke-linejoin:round}
+.map .pin.on .name{fill:var(--ink);font-weight:680}
 .kard:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:10px 14px;border-top:1px solid var(--border);vertical-align:top}
