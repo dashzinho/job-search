@@ -160,8 +160,14 @@ def profile_put(which, body):
         for d in value.get("rubric") or []:
             if not isinstance(d, dict) or not d.get("key") or not isinstance(d.get("weight", 1), (int, float)):
                 raise Bad("each rubric dimension needs a key and a numeric weight")
-        if not 0 <= int(value.get("min_fit", 70)) <= 100:
-            raise Bad("min_fit is 0 to 100")
+        try:
+            value["min_fit"] = int(value.get("min_fit", 70))
+            if value.get("follow_up_days") not in (None, ""):
+                value["follow_up_days"] = int(value["follow_up_days"])
+        except (TypeError, ValueError):
+            raise Bad("the lowest fit to keep and the days before a follow-up are whole numbers")
+        if not 0 <= value["min_fit"] <= 100:
+            raise Bad("the lowest fit to keep is between 0 and 100")
     C.wj(path, value)
     return {"saved": which, **({"passed_over": C.sweep()} if which == "criteria" else {})}
 
@@ -236,8 +242,10 @@ def api(method, path, q, body):
                 C.save_ledger(rows)
                 return brief(e)
             if act == "applied":      # the person applied themselves and says so
-                note = (body.get("note") or "").strip()[:400]
-                return set_state(pid, "applied", applied_on=time.strftime("%Y-%m-%d"), by="by hand, marked in the app", proof=note or "marked as applied by hand", stage="applied", outcome="", history=[])
+                rows, e = C.find(pid)
+                C.mark_applied(e, "by hand, marked in the app", body.get("note") or "")
+                C.save_ledger(rows)
+                return brief(e)
             if act == "stage":        # where an application stands, or something that happened on it
                 C.cmd_stage(NS(id=pid, stage=body.get("stage") or "", event=body.get("event") or "", note=body.get("note") or "", when=body.get("when") or "", outcome=body.get("outcome") or ""))
                 return brief(C.find(pid)[1])
@@ -258,7 +266,10 @@ def api(method, path, q, body):
             raise Bad("no such action", 404)
         if a == "materials" and method == "POST" and len(seg) == 1:      # a file (base64) or pasted text
             import base64
-            data = base64.b64decode(body["data"]) if body.get("data") else None
+            try:
+                data = base64.b64decode(body["data"], validate=True) if body.get("data") else None
+            except (ValueError, TypeError):
+                raise Bad("that file did not arrive whole: try adding it again")
             return A.add(body.get("name") or "notes", data, body.get("kind") or "", body.get("text"))
         if a == "materials" and len(seg) == 2 and method == "DELETE":
             return A.remove(seg[1])
@@ -348,7 +359,10 @@ class Handler(BaseHTTPRequestHandler):
                     if n > 22_000_000:
                         raise Bad("too large", 413)
                     raw = self.rfile.read(n) if n else b""
-                    body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+                    try:
+                        body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+                    except ValueError:
+                        raise Bad("the request could not be read (it is not JSON)")
                     if not isinstance(body, dict):
                         raise Bad("the body is a JSON object")
                 res = api(method, u.path, q, body)
@@ -368,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"ok": False, "error": str(ex)})
             if isinstance(ex, (ValueError, KeyError)) and method != "GET" and not isinstance(ex, json.JSONDecodeError):
                 traceback.print_exc()
-            self.send(400 if isinstance(ex, json.JSONDecodeError) else 500, {"ok": False, "error": f"{type(ex).__name__}: {str(ex)[:300]}"})
+            self.send(500, {"ok": False, "error": f"Something went wrong inside the app ({type(ex).__name__}: {str(ex)[:300]})"})
 
     def file(self, path, q):
         """a document of one posting (its CV, its letter): /api/file/ID/NAME, only from that posting's own folder"""

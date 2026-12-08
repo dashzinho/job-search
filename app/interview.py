@@ -17,7 +17,7 @@ steps to take:
 
 The needed things come first and are few; after them it offers to go deeper, one topic at a time, each one skippable.
 It cannot accept a draft for the person, write a job, a date or a degree into their facts, or send anything."""
-import json, os, re, time
+import json, os, re, threading, time
 from types import SimpleNamespace as NS
 
 from . import assist as A, core as C, sources as SRC, writer as W
@@ -34,6 +34,8 @@ DEEPER = {"projects": "their projects and interests in more detail (what each on
 HELLO = ("Hi! I'll set this up with you; it takes about ten minutes. "
          "Drop your CV here, and any motivation letters you wrote, and I read them. "
          "No CV? Tell me your name and what you do now, and we build it together.")
+DEEPER_SAY = {"projects": "your projects and interests", "rules": "how your CV and letters should read", "look": "how your CV and letters look",
+              "search": "sharpening your search", "accounts": "accounts on careers sites"}
 HELLO_AGAIN = ("Tell me what to add or change: a new job or project, what you are looking for, how your letters should sound, "
                "how your CV looks. You can also drop a file and I read it.")
 ASK_OWN = ("One thing a CV rarely shows: have you built or done anything outside your job that a letter could mention? A side "
@@ -45,11 +47,72 @@ ASK_FORMS = ("A few things application forms always ask, so I never have to gues
 ASK_SITES = ("Now, where to look. Shall I find the job boards and the employers that fit you, and check which ones I can read? "
              "If you already search somewhere yourself, paste that address too.")
 
+DRAFT_WAITS = {"profile": "A draft of your profile waits below. Read it, correct what is wrong, and press Accept.",
+               "criteria": "A draft of your search waits below. Read it, change what is not you, and press Accept."}
+ASK_CONTACT = "Which e-mail address and phone number should go on your applications?"
+ALL_SET = ("That is all I need: I can look for jobs for you now. Press \"Find new jobs\" on the Today page, or just tell me to. If you like, "
+           "we can first go deeper so that what I write sounds more like you, starting with {topic}.")
+DRAFT_HERE = {"profile": "Here is a draft of your profile, below. Read it and correct anything that is wrong: from now on a CV or a letter can only say what stands there. Then press Accept and we go on.",
+              "criteria": "Here is a draft of your search and of how postings are scored, below. Read it and correct anything that is wrong. Then press Accept and we go on."}
+DRAFT_FAILED = {"profile": "I could not draft your profile: {error} Tell me to try again, or fill it in under Profile.",
+                "criteria": "I could not draft your search: {error} Tell me to try again, or fill it in under Profile."}
+SITES_FAILED = "I could not look for sites just now: {error}"
+NO_ANSWER = "Sorry, I could not answer just now ({error})."
+GOOD = {"profile": "Good, that is your profile.", "criteria": "Good, that is your search."}
+GOOD_AND_SEARCH = "Good, that is your profile. You already told me what you are looking for, so I am working out your search now; about half a minute."
+NO_FILE = "That file did not reach me. Try adding it again."
+DID = {"draft": "drafting your profile", "search": "working out your search", "noted": "noted what you are looking for", "sites": "looking for job boards and employers that fit you"}
+CHIPS = ["No, nothing", "Yes, find them", "No, skip this", "Go deeper", "That's enough", "Try again", "Skip this"]
+
+I18N = C.data("i18n.json")      # the app's own sentences in the person's language, translated once and kept
+_translating = threading.Lock()
+TRANSLATE = """Translate these sentences of a job-search app into the language with the code "{lang}", as a friendly, plain-spoken
+person would say them to the user, in the polite form of address where the language has one (vous, Sie, você, usted, Lei). Keep every {{name}} in curly brackets exactly as it is, keep
+the names of buttons and pages in English inside quotation marks ("Accept", "Find new jobs", "Today", "Profile",
+"Sources") and add nothing. Answer with ONE JSON object and nothing else, with the same keys:
+
+"""
+
+
+def fixed():
+    return ([HELLO_AGAIN, ASK_OWN, ASK_WANT, ASK_FORMS, ASK_SITES, ASK_CONTACT, ALL_SET, SITES_FAILED, NO_ANSWER, GOOD_AND_SEARCH, NO_FILE, SRC.SAY_READ, SRC.SAY_NONE, SRC.SAY_BROWSER, SRC.SAY_EDIT]
+            + list(DRAFT_WAITS.values()) + list(DRAFT_HERE.values()) + list(DRAFT_FAILED.values()) + list(GOOD.values()) + list(DID.values()) + list(DEEPER_SAY.values()) + CHIPS)
+
+
+def learn(lang, texts):
+    """translates what is not kept yet, in one question to the agent; quietly does nothing when it cannot"""
+    if not re.fullmatch(r"[a-z]{2}", lang or "") or lang == "en" or not W.agent()[1]:
+        return
+    with _translating:
+        have = (C.rj(I18N, {}).get(lang) or {})
+        todo = [t for t in dict.fromkeys(texts) if t and t not in have]
+        if not todo:
+            return
+        try:
+            r = A.answer_json(TRANSLATE.format(lang=lang) + json.dumps({str(i): t for i, t in enumerate(todo)}, ensure_ascii=False, indent=1))
+        except Exception:
+            return
+        every = C.rj(I18N, {})
+        got = every.setdefault(lang, {})
+        for i, t in enumerate(todo):
+            v = " ".join(str(r.get(str(i)) or "").split())
+            if v and set(re.findall(r"\{\w+\}", v)) == set(re.findall(r"\{\w+\}", t)):
+                got[t] = v
+        C.wj(I18N, every)
+
+
+def tr(d, text, **put_in):
+    """one of the app's own sentences, in their language when it is known and translated, else as written"""
+    out = (C.rj(I18N, {}).get((d or {}).get("lang") or "en") or {}).get(text) or text
+    return out.format(**put_in) if put_in else out
+
+
 RULES = """You set up a job-search app with one person by talking with them, and later change their setup the same way. You are
 friendly and brief, and you never make them repeat what you can read. Answer with ONE JSON object and nothing else,
 no code fence. Only "say" is required; leave out what does not apply:
 
 {"say": "what you say next: plain text, no markdown, at most three short sentences, at most ONE question",
+ "lang": "the two-letter code of the language THEY write in (en, fr, de, pt, es, it, ...)",
  "chips": ["up to three short answers they could tap instead of typing, e.g. 'Skip', 'No, nothing', 'Go deeper'"],
  "draft_profile": true,
  "no_projects": true,
@@ -98,7 +161,8 @@ THE STATE says what is settled and what is open. First the four needed things, i
 
 When nothing needed is open, the app can already search. Say so once, then offer to go deeper: THE STATE lists the
 topics "to offer". Offer ONE at a time in a sentence, with chips to take it or skip it. They skip or it is done: add
-it to "covered" and offer the next. They want to stop: add every remaining topic to "covered" and wish them well.
+it to "covered" and offer the next. They want to stop: add every remaining topic to "covered" and tell them the
+next step in one sentence: press "Find new jobs" on the Today page, or ask you here to look for jobs.
 Nothing left to offer: just help with what they ask.
 - projects: for each project or interest worth a letter, one question on what it is and what they did. Put each
   into "projects" or "interests", in THEIR words (said here or written in a document); never polish in a claim.
@@ -147,28 +211,29 @@ def to_offer(d):
 def next_question(d=None):
     """what to ask when no model is needed to know it: (text, chips)"""
     areas = open_areas()
+    d = d or load()
+    t = lambda s, **k: tr(d, s, **k)
     if A.proposal("profile"):
-        return "A draft of your profile waits below. Read it, correct what is wrong, and press Accept.", []
+        return t(DRAFT_WAITS["profile"]), []
     if "about" in areas:
         f = C.facts()
         if not f.get("name"):
             return HELLO, []
         if not f.get("email"):
-            return "Which e-mail address and phone number should go on your applications?", []
-        return ASK_OWN, ["No, nothing"]
+            return t(ASK_CONTACT), []
+        return t(ASK_OWN), [t("No, nothing")]
     if A.proposal("criteria"):
-        return "A draft of your search waits below. Read it, change what is not you, and press Accept.", []
+        return t(DRAFT_WAITS["criteria"]), []
     if "want" in areas:
-        return ASK_WANT, []
+        return t(ASK_WANT), []
     if "applying" in areas:
-        return ASK_FORMS, []
+        return t(ASK_FORMS), []
     if "sources" in areas:
-        return ASK_SITES, ["Yes, find them", "No, skip this"]
-    left = to_offer(d or load())
+        return t(ASK_SITES), [t("Yes, find them"), t("No, skip this")]
+    left = to_offer(d)
     if left:
-        return ("That is all I need: I can look for jobs for you now. If you like, we can go deeper so that what I write sounds more "
-                "like you, starting with " + DEEPER[left[0]].split(" (")[0] + "."), ["Go deeper", "That's enough"]
-    return HELLO_AGAIN, []
+        return t(ALL_SET, topic=t(DEEPER_SAY[left[0]])), [t("Go deeper"), t("That's enough")]
+    return t(HELLO_AGAIN), []
 
 
 def keep_words(d):
@@ -191,26 +256,25 @@ def state(lock=None):
         text, chips = next_question(d)
         put(d, "app", text, chips=chips)
         changed = True
-    for which, what in (("profile", "your profile"), ("criteria", "your search and how postings are scored")):
+    for which in ("profile", "criteria"):
         p, st = A.proposal(which), W.STATE.get("draft-" + which) or {}
         if p and d["told"].get(which) != p.get("made"):
-            put(d, "app", f"Here is a draft of {what}, below. Read it and correct anything that is wrong"
-                + (": from now on a CV or a letter can only say what stands there" if which == "profile" else "")
-                + ". Then press Accept and we go on.", review=which)
+            put(d, "app", tr(d, DRAFT_HERE[which]), review=which)
             d["told"][which] = p.get("made")
             changed = True
         if st.get("error") and not st.get("running") and d["told"].get("err-" + which) != st.get("done"):
-            put(d, "app", f"I could not draft {what}: {st['error']} Tell me to try again, or fill it in under Profile.", chips=["Try again"])
+            put(d, "app", tr(d, DRAFT_FAILED[which], error=st["error"]), chips=[tr(d, "Try again")])
             d["told"]["err-" + which] = st.get("done")
             changed = True
     found, st = SRC.last(), W.STATE.get("sources") or {}
     if found and not st.get("running") and d["told"].get("sources") != found.get("made"):
         text, chips = next_question(d)
-        put(d, "app", found["say"] + (" " + text if not open_areas() else ""), chips=chips if not open_areas() else [])
+        said = " ".join(tr(d, t, **v) for t, v in found["parts"]) if found.get("parts") else found["say"]
+        put(d, "app", said + (" " + text if not open_areas() else ""), chips=chips if not open_areas() else [])
         d["told"]["sources"] = found.get("made")
         changed = True
     if st.get("error") and not st.get("running") and d["told"].get("err-sources") != st.get("done"):
-        put(d, "app", f"I could not look for sites just now: {st['error']}", chips=["Try again", "Skip this"])
+        put(d, "app", tr(d, SITES_FAILED, error=st["error"]), chips=[tr(d, "Try again"), tr(d, "Skip this")])
         d["told"]["err-sources"] = st.get("done")
         changed = True
     if changed:
@@ -297,7 +361,7 @@ def turn(text="", lock=None, files=None):
                                       + (["NEW DOCUMENTS:\n" + "\n\n".join(docs)] if docs else []) + ["THE CONVERSATION SO FAR:\n" + talk]))
     except C.Refused as ex:
         d = load()
-        put(d, "app", f"Sorry, I could not answer just now ({str(ex)[:160]}).", chips=["Try again"])
+        put(d, "app", tr(d, NO_ANSWER, error=str(ex)[:160]), chips=[tr(d, "Try again")])
         save(d)
         return state()
     did, pending = [], []
@@ -376,28 +440,33 @@ def turn(text="", lock=None, files=None):
                     did.append("not added: " + str(ex)[:120])
         if r.get("suggest_sources") is True and not (W.STATE.get("sources") or {}).get("running"):
             SRC.start(lock)
-            did.append("looking for job boards and employers that fit you")
+            did.append(tr(d, DID["sites"]))
         elif r.get("no_own_sites") is True and "sources" in open_areas():
             c = C.rj(C.prof("criteria.json"), {})
             c["no_own_sites"] = True
             C.wj(C.prof("criteria.json"), c)
         if r.get("draft_profile") is True and not (W.STATE.get("draft-profile") or {}).get("running") and A.index():
             A.start("profile", lock)
-            did.append("drafting your profile")
+            did.append(tr(d, DID["draft"]))
         goal = str(r.get("goal") or "").strip()
         if len(goal) >= 30 and goal != (C.criteria().get("goal") or "").strip() and not (W.STATE.get("draft-criteria") or {}).get("running"):
             if C.facts().get("name"):
                 C.cmd_setup(None)
                 A.start("criteria", lock, goal=goal)
-                did.append("working out your search")
+                did.append(tr(d, DID["search"]))
             else:                                       # the search is worked out from who they are too: after their profile
                 pending.append(goal)
-                did.append("noted what you are looking for")
+                did.append(tr(d, DID["noted"]))
     try:
         locked(lock, act)
     except C.Refused as ex:
         did.append("not done: " + str(ex)[:160])
     d = load()
+    lang = str(r.get("lang") or "").strip().lower()[:2]
+    if re.fullmatch(r"[a-z]{2}", lang) and lang != d.get("lang"):
+        d["lang"] = lang
+        if lang != "en":                      # the app's own sentences, translated once, while they go on talking
+            threading.Thread(target=learn, args=(lang, fixed()), daemon=True).start()
     d["read"] = sorted(set(d["read"]) | {m["name"] for m in new})
     if pending:
         d["goal"] = pending[-1]
@@ -414,6 +483,10 @@ def files_added(names, lock=None):
     names = [str(n) for n in names or [] if str(n).strip()]
     if not names:
         raise C.Refused("no file was added")
+    have = {m["name"] for m in A.index()}
+    names = [n for n in names if n in have or A.safe(n) in have]
+    if not names:
+        raise C.Refused(tr(load(), NO_FILE))
     return turn("", lock, files=names)
 
 
@@ -427,13 +500,13 @@ def accepted(which):
     if goal and not A.proposal("criteria") and not (W.STATE.get("draft-criteria") or {}).get("running"):
         try:
             A.start("criteria", None, goal=goal)
-            put(d, "app", "Good, that is your profile. You already told me what you are looking for, so I am working out your search now; about half a minute.")
+            put(d, "app", tr(d, GOOD_AND_SEARCH))
             save(d)
             return
         except C.Refused:
             pass
     text, chips = next_question(d)
-    put(d, "app", ("Good, that is your profile. " if which == "profile" else "Good, that is your search. ") + text, chips=chips)
+    put(d, "app", tr(d, GOOD[which]) + " " + text, chips=chips)
     save(d)
 
 

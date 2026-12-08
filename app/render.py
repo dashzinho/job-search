@@ -27,6 +27,12 @@ L_MARGIN = R_MARGIN = 40
 AVAIL_W = A4[0] - L_MARGIN - R_MARGIN
 S_AFTER_HEADER, S_AFTER_HR, S_BETWEEN_SECTIONS, S_AFTER_SECTION_HEADER, S_BETWEEN_ITEMS = 5, 4, 8, 3, 2
 SECTIONS = ["experience", "education", "skills", "interests"]
+WORDS = {       # what the app itself prints on a CV, in the language the CV is written in
+    "fr": {"experience": "EXPÉRIENCE PROFESSIONNELLE", "education": "FORMATION", "skills": "COMPÉTENCES", "interests": "CENTRES D'INTÉRÊT", "Domains": "Domaines", "Tools": "Outils", "Languages": "Langues"},
+    "de": {"experience": "BERUFSERFAHRUNG", "education": "AUSBILDUNG", "skills": "KENNTNISSE", "interests": "INTERESSEN", "Domains": "Fachgebiete", "Tools": "Werkzeuge", "Languages": "Sprachen"},
+    "pt": {"experience": "EXPERIÊNCIA PROFISSIONAL", "education": "FORMAÇÃO", "skills": "COMPETÊNCIAS", "interests": "INTERESSES", "Domains": "Áreas", "Tools": "Ferramentas", "Languages": "Idiomas"},
+    "es": {"experience": "EXPERIENCIA PROFESIONAL", "education": "FORMACIÓN", "skills": "COMPETENCIAS", "interests": "INTERESES", "Domains": "Áreas", "Tools": "Herramientas", "Languages": "Idiomas"},
+    "it": {"experience": "ESPERIENZA PROFESSIONALE", "education": "FORMAZIONE", "skills": "COMPETENZE", "interests": "INTERESSI", "Domains": "Aree", "Tools": "Strumenti", "Languages": "Lingue"}}
 DESIGNS = {
     "timeline": {"font": "sans", "name": "left", "section": "band", "roles": "timeline"},
     "classic": {"font": "serif", "name": "center", "section": "rule", "roles": "plain"},
@@ -51,6 +57,7 @@ class Look:
         want = [s for s in layout.get("sections") or SECTIONS if s in SECTIONS]
         self.sections = list(dict.fromkeys(want)) or SECTIONS
         titles = layout.get("titles") if isinstance(layout.get("titles"), dict) else {}
+        self.given = {s for s in SECTIONS if titles.get(s)}
         self.titles = {s: str(titles.get(s) or s.upper())[:40] for s in SECTIONS}
         self.headline = layout.get("headline") is not False
         letter = layout.get("letter") if isinstance(layout.get("letter"), dict) else {}
@@ -172,6 +179,10 @@ def build(out, elements):
 def cv(d, out, layout=None):
     look = Look(layout)
     st = look.st
+    own = WORDS.get(d.get("language") or "", {})
+    for s in SECTIONS:
+        if s not in look.given and own.get(s):
+            look.titles[s] = own[s]
     e = header(d, look)
     if d.get("headline") and look.headline:
         e += [Paragraph(escape(d["headline"]), st["BodySmall"]), Spacer(1, S_BETWEEN_SECTIONS)]
@@ -179,6 +190,8 @@ def cv(d, out, layout=None):
         if s == "experience" and d.get("experience"):
             e += section(look.titles[s], look)
             for x in d["experience"]:
+                if len(x["roles"]) == 1 and (x["roles"][0].get("period") or "") == (x.get("period") or ""):
+                    x = {**x, "period": ""}            # one role with the employer's own dates: said once, under the role
                 where = " | ".join(v for v in (x.get("place"), x.get("period")) if v)
                 if look.design["roles"] == "timeline":
                     e += [Paragraph(escape(x["employer"]), st["JobTitle"]), Spacer(1, S_BETWEEN_ITEMS), Paragraph(escape(where), st["Small"]), Spacer(1, S_AFTER_SECTION_HEADER)]
@@ -190,12 +203,13 @@ def cv(d, out, layout=None):
         elif s == "skills" and d.get("skills"):
             e += section(look.titles[s], look)
             for k, v in d["skills"].items():
-                e += [Paragraph(f"<b>{escape(k)}:</b> {escape(', '.join(v))}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
+                e += [Paragraph(f"<b>{escape(own.get(k, k))}:</b> {escape(', '.join(v))}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
             e += [Spacer(1, S_BETWEEN_SECTIONS - S_BETWEEN_ITEMS)]
         elif s == "interests" and d.get("interests"):
             e += section(look.titles[s], look)
             for k, v in d["interests"].items():
-                e += [Paragraph(f"<b>{escape(k)}:</b> {escape(v)}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
+                said = str(v).strip().lower().startswith(str(k).strip().lower())        # "Hiking: Hiking in the Alps" says it twice
+                e += [Paragraph(escape(v) if said else f"<b>{escape(k)}:</b> {escape(v)}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
             e += [Spacer(1, S_BETWEEN_SECTIONS - S_BETWEEN_ITEMS)]
     return build(out, e)
 

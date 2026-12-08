@@ -55,10 +55,14 @@ The letter:
 - 3 to 5 paragraphs, 170 to 400 words in all, one page. It names the company by its full name as the posting gives it.
 - It is NOT the CV reworded: at most one paragraph on their work. The rest draws on THEIR PROJECTS AND INTERESTS,
   described as they are there: pick the two or three that answer what THIS posting asks, and say how.
-- Never a private figure (an amount of money, a balance, an account, a position). No filler ("passionate",
+- Never an amount of money that is not in their CV, never a balance, an account or a position. No filler ("passionate",
   "dynamic", "thrilled"). No claim about the company that the posting does not make.
-- "language": the posting's language when it is one of THEIR LANGUAGES FOR LETTERS, otherwise "en". Never translate
-  a name, a title or a product.
+- "language": the posting's language when it is one of THEIR LANGUAGES FOR LETTERS, otherwise "en" when English is
+  one of them, otherwise the first of them.
+  The whole letter is in that one language: subject, greeting, paragraphs and closing, with the greeting and the
+  closing that are usual in it ("Sehr geehrte Damen und Herren," / "Mit freundlichen Grüßen"; "Madame, Monsieur," /
+  "Cordialement"). Never translate a name, a title or a product. Never mention that they speak the language the
+  letter is written in.
 - THE LETTER'S STRUCTURE, when given, is how they build their letters: follow it paragraph by paragraph.
 - HOW THEY WRITE, when given, holds earlier letters of theirs: take the tone and the habits from them, never a fact.
 
@@ -112,13 +116,11 @@ def ask(prompt):
 
 
 def parse(text):
-    a, b = text.find("{"), text.rfind("}")
-    try:
-        d = json.loads(text[a:b + 1])
-    except ValueError:
-        d = None
-    if not isinstance(d, dict) or not isinstance(d.get("cv"), dict) or not isinstance(d.get("letter"), dict):
-        raise ValueError("the answer was not the JSON object asked for")
+    d, wrong = C.obj(text)
+    if d is None:
+        raise ValueError("the answer could not be read: " + wrong + ". Inside a string write a quotation mark as \\\" and a line break as \\n")
+    if not isinstance(d.get("cv"), dict) or not isinstance(d.get("letter"), dict):
+        raise ValueError('the answer was not the object asked for: it needs "cv" and "letter", each an object')
     return d["cv"], d["letter"]
 
 
@@ -172,8 +174,7 @@ def opening(cv, letter, e, refused=()):
         parts.append("A CHECKER REFUSED THE LAST ONE (" + first + "):\n- " + "\n- ".join(refused))
     try:
         text = ask("\n\n".join(parts))
-        d = json.loads(text[text.find("{"):text.rfind("}") + 1])
-        new = " ".join(str(d.get("headline") or "").split())
+        new = " ".join(str((C.obj(text)[0] or {}).get("headline") or "").split())
     except Exception:
         return first
     return new if 40 <= len(new) <= 650 else first
@@ -190,7 +191,7 @@ def brief(e):
     posting = {k: e.get(k) for k in ("title", "company", "location")}
     from . import assist
     structure = str((C.layout().get("letter") or {}).get("structure") or "").strip()
-    langs = [x for x in C.criteria().get("languages") or ["en"] if x != "de"] or ["en"]
+    langs = list(C.criteria().get("languages") or ["en"])
     voice = assist.voice()
     return "\n\n".join([RULES,
                         "THEIR OWN RULES:\n" + (style or "(none)"),

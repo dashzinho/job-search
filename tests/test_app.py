@@ -177,6 +177,25 @@ class AfterSending(unittest.TestCase):
         self.stage(e, stage="closed", outcome="rejected")
         self.assertEqual(C.find(e["id"])[1]["outcome"], "rejected")
 
+    def test_an_application_that_was_sent_is_not_undone_by_a_click(self):
+        e = self.sent()
+        self.stage(e, stage="replied")
+        with self.assertRaises(C.Refused):
+            C.cmd_decline(NS(id=e["id"], why=""))                   # passing it over would lose the record
+        rows, e = C.find(e["id"])
+        with self.assertRaises(C.Refused):
+            C.mark_applied(e, "by hand")                            # marking it applied again would reset it
+        self.assertEqual((C.find(e["id"])[1]["state"], C.stage_of(C.find(e["id"])[1])), ("applied", "replied"))
+
+    def test_an_interview_day_is_a_day_however_it_is_typed(self):
+        e = self.sent()
+        self.stage(e, stage="interview", when="15.01.2030")
+        self.assertEqual(C.find(e["id"])[1]["when"], "2030-01-15")
+        self.assertEqual(C.day_of("15/01/2030 14:30"), "2030-01-15 14:30")
+        for bad in ("next tuesday", "31.02.2030"):
+            with self.assertRaises(C.Refused):
+                self.stage(e, stage="interview", when=bad)
+
     def test_only_what_was_sent_has_stages(self):
         e, _ = add("Buyer")
         with self.assertRaises(C.Refused):
@@ -335,6 +354,30 @@ class EmployerBoards(unittest.TestCase):
         p = core.posting_of("<header>menu</header><h1>Data Analyst</h1><main><p>" + "We build dashboards. " * 20 + "</p></main>", "https://x.example/job/1")
         self.assertEqual(p["title"], "Data Analyst")
         self.assertNotIn("menu", p["text"])
+
+
+
+class OtherLanguages(unittest.TestCase):
+    def test_german_nouns_are_not_taken_for_names(self):
+        text = "Ich habe die Planung und die Steuerung der Lieferungen für das Werk übernommen und mit dem Einkauf abgestimmt, SAP und 12 Lieferanten."
+        self.assertTrue(C.german(text))
+        self.assertFalse(C.german("I planned and steered the deliveries for the plant and agreed them with purchasing."))
+        self.assertEqual(C.unsupported(text, " sap 12 ", de=True), [])                 # only the number and the abbreviation are facts
+        self.assertIn("Lieferungen", C.unsupported(text, " sap 12 "))                  # read as English, every noun would be one
+
+    def test_names_keep_their_letters_in_file_names(self):
+        self.assertEqual(C.slug("Jürgen Weißenböck"), "Jurgen-Weissenbock")
+        self.assertEqual(C.slug("Zoë Łukasz Ørsted"), "Zoe-Lukasz-Orsted")
+
+    def test_a_letter_is_dated_in_its_own_language(self):
+        day = C.dt.date(2026, 12, 8)
+        self.assertEqual([C.date_in(k, day) for k in ("en", "fr", "de", "pt")], ["8 December 2026", "8 décembre 2026", "8. Dezember 2026", "8 de dezembro de 2026"])
+        self.assertEqual(C.language_of("Je coordonne les retours à domicile avec les familles et les médecins du service, et je prépare les dossiers pour le réseau de soins."), "fr")
+
+    def test_a_models_answer_is_read_even_when_it_is_sloppy(self):
+        d, wrong = C.obj('Here it is:\n```json\n{"cv": {"headline": "Je suis "motivée"\npar ce poste"}, "letter": {"paragraphs": ["a", "b",],}}\n```')
+        self.assertEqual((d["cv"]["headline"], d["letter"]["paragraphs"], wrong), ('Je suis "motivée"\npar ce poste', ["a", "b"], ""))
+        self.assertIsNone(C.obj("no object here")[0])
 
 
 if __name__ == "__main__":

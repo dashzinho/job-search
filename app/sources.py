@@ -26,7 +26,14 @@ Leave out LinkedIn, Indeed and Glassdoor (they cannot be read this way), every e
 you are not fairly sure exists. Real addresses only; fewer is better than invented."""
 
 
-def try_site(name, url):
+SAY_READ = "I can read {n} places by myself from now on: {names}."
+SAY_NONE = "I found no site that I can read by myself."
+SAY_BROWSER = ("{n} job boards only open in a real browser ({names}): I saved them, but a search skips them unless an agent that can "
+               "drive your browser reads them (Claude Code with its Chrome extension).")
+SAY_EDIT = "You can add or remove any under Sources."
+
+
+def try_site(name, url, kind=""):
     """can the app read openings there? -> {"name", "url", "how": "fetch" | "browser" | "", "listed": n, "ats": address}"""
     out = {"name": name, "url": url, "how": "", "listed": 0}
     try:
@@ -39,7 +46,7 @@ def try_site(name, url):
         if found:
             return {**out, "how": "fetch", "listed": len(found)}
         fam, m = ats.detect(page)
-        if fam:
+        if fam and kind != "boards":          # an employer's page links to its own board; on a job board such a link is some advertiser's
             board = "https://" + m.group(0)
             got = ats.read(board, want=lambda t, w: False, pages=1) or []
             if got:
@@ -111,7 +118,7 @@ def suggest(note=lambda **k: None, lock=None):
     read, browser, dead = [], [], []
     for i, (kind, name, url) in enumerate(named[:28]):
         note(step=f"trying {name} ({i + 1} of {min(len(named), 28)})")
-        r = {**try_site(name, url), "kind": kind}
+        r = {**try_site(name, url, kind), "kind": kind}
         (read if r["how"] == "fetch" else browser if r["how"] == "browser" else dead).append(r)
 
     def keep():
@@ -138,9 +145,9 @@ def suggest(note=lambda **k: None, lock=None):
         C.wj(C.prof("criteria.json"), cr)
     out = {"added": [{"name": r["name"], "listed": r["listed"], "kind": r["kind"]} for r in read], "browser": [{"name": r["name"], "url": r["url"]} for r in browser],
            "not_found": [r["name"] for r in dead], "made": int(time.time())}
-    out["say"] = ((f"I can read {len(read)} places by myself from now on: " + ", ".join(r["name"] for r in read[:12]) + ("…" if len(read) > 12 else "") + ". ") if read else "I found no site that I can read by myself. ") \
-        + (f"{len(kept)} job boards only open in a browser ({', '.join(kept)}): I saved them, and Claude or Codex can read them for you when you ask it to search. " if kept else "") \
-        + "You can add or remove any under Sources."
+    out["parts"] = ([[SAY_READ, {"n": len(read), "names": ", ".join(r["name"] for r in read[:12]) + ("…" if len(read) > 12 else "")}]] if read else [[SAY_NONE, {}]]) \
+        + ([[SAY_BROWSER, {"n": len(kept), "names": ", ".join(kept)}]] if kept else []) + [[SAY_EDIT, {}]]
+    out["say"] = " ".join(t.format(**v) for t, v in out["parts"])
     C.wj(os.path.join(A.PROPOSALS, "sources.json"), out)
     return out
 

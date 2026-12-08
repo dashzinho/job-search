@@ -63,6 +63,59 @@ def rj(path, default):
         return default
 
 
+def _mend(s):
+    """what models get wrong inside a JSON string: a raw line break, a quotation mark left unescaped"""
+    out, inside, i, n = [], False, 0, len(s)
+    while i < n:
+        ch = s[i]
+        if not inside:
+            inside = ch == '"'
+            out.append(ch)
+        elif ch == "\\" and i + 1 < n:
+            out.append(s[i:i + 2]); i += 1
+        elif ch == '"':
+            j = i + 1
+            while j < n and s[j] in " \t\r\n":
+                j += 1
+            if j >= n or s[j] in ",:}]":
+                inside = False
+                out.append(ch)
+            else:
+                out.append('\\"')
+        elif ch in "\r\n\t":
+            out.append({"\r": "", "\n": "\\n", "\t": " "}[ch])
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def obj(text):
+    """the JSON object in a model's answer -> (the object or None, what was wrong with it). Forgives a code fence, words
+    around it, a trailing comma, a raw line break or an unescaped quotation mark inside a string."""
+    text = str(text or "").replace("\ufeff", "")
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b <= a:
+        return None, "there was no JSON object in the answer"
+    raw, wrong = text[a:b + 1], ""
+    commas = lambda s: re.sub(r",(\s*[}\]])", r"\1", s)
+    for make in (lambda: raw, lambda: commas(raw), lambda: commas(_mend(raw)),
+                 lambda: commas(_mend(re.sub(r'(?<=[{\[,:])(\s*)[\u201c\u201d\u00ab\u00bb]|[\u201c\u201d\u00ab\u00bb](?=\s*[,:}\]])', lambda m: (m.group(1) or "") + '"', raw)))):
+        try:
+            d = json.JSONDecoder(strict=False).decode(make())
+        except ValueError as ex:
+            wrong = wrong or str(ex)
+            continue
+        if isinstance(d, dict):
+            return d, ""
+        wrong = wrong or "the answer was a list, not one object"
+    return None, "the JSON was broken (" + wrong[:120] + ")"
+
+
+JSON_AGAIN = ("\n\nYOUR LAST ANSWER COULD NOT BE READ: {why}. Answer again with the same content as ONE valid JSON object and nothing "
+              "else. Inside a string write a quotation mark as \\\" and a line break as \\n; no comma before a closing bracket.")
+
+
 def wj(path, value):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -171,9 +224,52 @@ def corpus_of(*things):
     return " " + re.sub(r"[^a-z0-9+#%]+", " ", fold(" ".join(out))) + " "
 
 
-def special_tokens(text):
+TELL = {"fr": "le la les des et est une dans pour avec que qui sur au aux du je mes ses nous vous été chez",
+        "pt": "o os as um uma e é de do da dos das em no na para com que não por mais ao às eu meu minha",
+        "es": "el la los las un una y es de del en para con que no por más al yo mi su se lo como",
+        "it": "il lo la gli le un una e è di del della in per con che non più al io mio sono nel alla"}
+MONTHS = {"fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+          "de": "Januar Februar März April Mai Juni Juli August September Oktober November Dezember",
+          "pt": "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
+          "es": "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+          "it": "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre"}
+LETTER_WORD = {"fr": "Lettre", "de": "Anschreiben", "pt": "Carta", "es": "Carta", "it": "Lettera"}
+
+
+def language_of(text):
+    """en, fr, de, pt, es or it: the language a text is mostly written in (for labels and dates, never for the facts)"""
+    if german(text):
+        return "de"
+    w = re.findall(r"[a-zà-ÿ]+", str(text or "").lower())
+    if len(w) < 12:
+        return "en"
+    share = {k: sum(1 for x in w if x in set(v.split())) / len(w) for k, v in TELL.items()}
+    best = max(share, key=share.get)
+    en = sum(1 for x in w if x in ("the", "and", "of", "to", "in", "for", "with", "a", "is", "on", "i", "my")) / len(w)
+    return best if share[best] >= 0.12 and share[best] > en else "en"
+
+
+def date_in(lang, day=None):
+    day = day or dt.date.today()
+    m = MONTHS.get(lang)
+    if not m:
+        return f"{day.day} {day:%B %Y}"
+    month = m.split()[day.month - 1]
+    return {"de": f"{day.day}. {month} {day.year}", "pt": f"{day.day} de {month} de {day.year}", "es": f"{day.day} de {month} de {day.year}"}.get(lang, f"{day.day} {month} {day.year}")
+
+
+GERMAN = set("der die das und ist nicht mit für ein eine einer eines ich wir sie auf von zu im den dem des bei als auch sich wird werden wurde habe hat sind oder über durch nach sowie".split())
+
+
+def german(text):
+    """is this text German? (every noun is capitalised there, so a capital letter does not mark a name)"""
+    w = re.findall(r"[a-zà-ÿ]+", str(text or "").lower())
+    return len(w) >= 12 and sum(1 for x in w if x in GERMAN) / len(w) >= 0.12
+
+
+def special_tokens(text, de=False):
     """the words of a text that state a fact: numbers, names, tools, abbreviations (not the first word of a sentence,
-    unless it is plainly a name or an abbreviation)"""
+    unless it is plainly a name or an abbreviation). In German only numbers and abbreviations: a capital says nothing."""
     out = []
     for sent in re.split(r"(?<=[.!?:;])\s+|\n+", str(text or "")):
         toks = re.findall(r"[A-Za-zÀ-ÿ0-9][A-Za-zÀ-ÿ0-9+#%'’/-]*", sent)
@@ -182,7 +278,7 @@ def special_tokens(text):
             if not core:
                 continue
             ups = sum(1 for ch in core if ch.isupper())
-            if any(ch.isdigit() for ch in core) or ups >= 2 or (ups == 1 and core[0].isupper() and i > 0):
+            if any(ch.isdigit() for ch in core) or ups >= 2 or (ups == 1 and core[0].isupper() and i > 0 and not de):
                 out += [p for p in re.split(r"[/]", core) if p]
     return out
 
@@ -195,9 +291,9 @@ def supported(tok, corpus):
     return any(f and f" {f} " in corpus for f in forms)
 
 
-def unsupported(text, corpus):
+def unsupported(text, corpus, de=False):
     seen, bad = set(), []
-    for tok in special_tokens(text):
+    for tok in special_tokens(text, de):
         if fold(tok) not in seen and not supported(tok, corpus):
             bad.append(tok)
         seen.add(fold(tok))
@@ -232,12 +328,14 @@ def check_cv(cv, f, e=None):
     target = str((e or {}).get("title") or "")
     company = str((e or {}).get("company") or "")  # the target company may and should be named; only his own employers are refused
     all_corpus = corpus_of(f) + " " + " ".join(title_words(target)) + " " + corpus_of(company) + " "
+    de = german(" ".join([str(cv.get("headline") or "")] + [str(b) for x in f.get("experience", []) for r in x["roles"] for b in r["bullets"]]))
     out = {k: f.get(k) for k in ("name", "location", "phone", "email", "linkedin")}
+    out["language"] = "de" if de else language_of(" ".join([str(cv.get("headline") or "")] + [str(b) for x in f.get("experience", []) for r in x["roles"] for b in r["bullets"]]))
     if target and not str(cv.get("headline") or "").strip():
         problems.append(f"headline: missing; say what kind of role this is ({target}) in plain words and what he brings to it")
     if cv.get("headline"):
         h = str(cv["headline"]).strip()
-        bad = unsupported(h, all_corpus)
+        bad = unsupported(h, all_corpus, de)
         if bad or len(h) > 650:
             problems.append(f"headline: {'not in his facts: ' + ', '.join(bad) if bad else 'longer than 650 characters'}")
         hf = fold(h)
@@ -263,7 +361,7 @@ def check_cv(cv, f, e=None):
                 problems.append(f"role {r['title']!r}: no bullets left (a role is never emptied)")
             src_words, src_corpus = words(" ".join(r["bullets"])), corpus_of(r["bullets"], r["title"], x["employer"])
             for b in bullets:
-                bad = unsupported(b, src_corpus)
+                bad = unsupported(b, src_corpus, de)
                 w = words(b)
                 share = len(w & src_words) / len(w) if w else 1
                 if bad:
@@ -277,7 +375,7 @@ def check_cv(cv, f, e=None):
     for e in f.get("education", []):
         bullets = edu_given.get(e["title"], e["bullets"])
         for b in bullets:
-            bad = unsupported(b, corpus_of(e))
+            bad = unsupported(b, corpus_of(e), de)
             if bad:
                 problems.append(f"education {e['title'][:30]!r}: not in his facts: {', '.join(bad)}")
         out["education"].append({"title": e["title"], "period": e["period"], "bullets": list(bullets)})
@@ -308,8 +406,13 @@ def check_letter(letter, f, posting):
     corpus = corpus_of(f) + corpus_of(posting.get("title"), posting.get("company"), posting.get("location"), posting.get("text")) + corpus_of(rj(ANSWERS, {}).get("sign_off_name")) + corpus_of(rj(PROJECTS, {}))
     paras = [str(p).strip() for p in letter.get("paragraphs") or [] if str(p).strip()]
     body = " ".join(paras)
-    if re.search(r"\b(?:CHF|EUR|USD|USDT|GBP)\s?\d|\d[\d',.]*\s?(?:CHF|EUR|USD|USDT|k\b)|[€$£]\s?\d|\bIBAN\b|\bCH\d{2}\s?\d{4}|\baccount (?:number|balance)|\bliquidation\b|\bleverag", body, re.I):
-        problems.append("letter: a private figure (an amount, a balance, an account, a position): say only that he invests and follows markets")
+    lang = str(letter.get("language") or "en").strip().lower()[:2]
+    de = lang == "de" or german(body)
+    cv_corpus = corpus_of(f.get("experience"), f.get("education"))
+    sums = re.findall(r"(?:CHF|EUR|USD|USDT|GBP|[€$£])\s?(\d[\d',.]*)|(\d[\d',.]*)\s?(?:CHF|EUR|USD|USDT|GBP|[€$£]|k\b)", body, re.I)
+    if any(not re.search(r"(?<!\d)" + re.escape(re.sub(r"\D", "", a or b)) + r"(?!\d)", re.sub(r"(?<=\d)[ ',.](?=\d)", "", cv_corpus)) for a, b in sums) \
+            or re.search(r"\bIBAN\b|\bCH\d{2}\s?\d{4}|\baccount (?:number|balance)|\bliquidation\b|\bleverag", body, re.I):
+        problems.append("letter: a private figure (an amount of money that is not in the CV, a balance, an account, a position): leave it out")
     if f.get("experience"):
         cv_bullets = [b for x in f["experience"] for r in x["roles"] for b in r["bullets"]]
         cv_words = words(" ".join(cv_bullets))
@@ -324,20 +427,16 @@ def check_letter(letter, f, posting):
     for k in ("subject", "greeting", "closing"):
         if not str(letter.get(k) or "").strip():
             problems.append(f"letter: no {k}")
-    bad = unsupported(" ".join([str(letter.get("subject") or ""), body]), corpus)
+    bad = unsupported(" ".join([str(letter.get("subject") or ""), body]), corpus, de)
     if bad:
         problems.append("letter: says what is neither in his facts nor in the posting: " + ", ".join(bad))
     if posting.get("company") and fold(posting["company"]).split()[0] not in fold(body + " " + str(letter.get("subject"))):
         problems.append(f"letter: never names {posting['company']} (a letter that fits any company fits none)")
-    if re.search(r"\b(?:passionate|passionné|dynamic|synergy|hard[- ]working|team player|think outside)\b", body, re.I):
+    if re.search(r"\b(?:passionate|passionné|passionnée|dynamic|synergy|hard[- ]working|team player|think outside|leidenschaftlich\w*|teamplayer|apaixonad\w+|apasionad\w+|appassionat\w+)\b", body, re.I):
         problems.append("letter: filler words (passionate, dynamic, team player ...): say what he did instead")
-    lang = letter.get("language") or "en"
-    if lang == "de":
-        problems.append("letter: a letter in German cannot be checked against the facts yet (every noun is capitalised): write it in English")
-    months_fr = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split()
-    today = dt.date.today()
-    date = f"{today.day} {months_fr[today.month - 1]} {today.year}" if lang == "fr" else f"{today.day} {today:%B %Y}"
+    date = date_in(lang)
     out = {k: f.get(k) for k in ("name", "location", "phone", "email", "linkedin")}
+    out["language"] = lang
     out.update({"to": [str(x) for x in letter.get("to") or [posting.get("company") or ""] if str(x).strip()], "date": f"{(f.get('location') or '').split(',')[0]}, {date}".strip(", "),
                 "subject": str(letter.get("subject") or "").strip(), "greeting": str(letter.get("greeting") or "").strip(), "paragraphs": paras, "closing": str(letter.get("closing") or "").strip()})
     return out, problems
@@ -355,8 +454,11 @@ def python_with(module):
     raise Refused(f"no Python here has {module}: pip install {module}")
 
 
+PLAIN = str.maketrans({"ß": "ss", "ẞ": "SS", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "þ": "th", "ð": "d"})
+
+
 def slug(s, n=40):
-    return re.sub(r"[^A-Za-z0-9]+", "-", unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode()).strip("-")[:n] or "x"
+    return re.sub(r"[^A-Za-z0-9]+", "-", unicodedata.normalize("NFD", str(s or "").translate(PLAIN)).encode("ascii", "ignore").decode()).strip("-")[:n] or "x"
 
 
 # ---------------------------------------------------------------- commands
@@ -550,7 +652,7 @@ def cmd_search(a):
                     continue
                 title, company, where = doc.get("title") or "", doc.get("company_name") or "(company not named)", doc.get("place") or ""
                 links = doc.get("_links") or {}
-                url = ((links.get("detail_en") or links.get("detail_fr") or links.get("detail_de") or {}).get("href") or "").replace("jobup.ch", "jobs.ch")
+                url = (next((links[k] for k in [f"detail_{x}" for x in (c.get("languages") or []) + ["en", "fr", "de"]] if links.get(k)), {}).get("href") or "").replace("jobup.ch", "jobs.ch")
                 more = {"feed_id": fid, "published": (doc.get("publication_date") or "")[:10]}
                 if plainly_not(title, where, searched=True, company=company):
                     took(*put(rows, url, title, company, where, "jobs.ch", "", searched=True, **more))
@@ -573,7 +675,7 @@ def cmd_search(a):
     for x in added:
         by[x["source"]] = by.get(x["source"], 0) + 1
     return {"new": added[:60], "found": len(added), "by_source": by, "passed_over": skipped, "waiting": waiting, **({"errors": errors[:5]} if errors else {}),
-            "say": f"{len(added)} new postings ({', '.join(f'{n} on {k}' for k, n in by.items())}), {waiting} waiting for a judgement." if added else "Nothing new on the job boards.",
+            "say": f"{len(added)} new postings ({', '.join(f'{n} on {k}' for k, n in by.items())}), {waiting} waiting for a judgement." if added else ("Nothing new on the job boards." if any(src.values()) else "The two built-in job boards (finance jobs; Switzerland) do not cover your search, so nothing is read there: your own sites are what counts."),
             **({"own_sites": [b["key"] for b in rj(BOARDS, [])], "own_sites_next": "their own job sites are read one by one: jobs.py board read NAME"} if rj(BOARDS, []) and not a.query else {}),
             **({"next": "judge them one by one: jobs.py next"} if waiting else {})}
 
@@ -913,11 +1015,11 @@ def cmd_tailor(a):
     cv_data, p1 = check_cv(cv_in, f, e)
     letter_data, p2 = check_letter(letter_in, f, e)
     if p1 + p2:
-        return {"ok": False, "id": e["id"], "refused": p1 + p2, "next": "fix exactly these and run tailor again; his facts are in facts.json and nothing else may be said"}
-    folder = os.path.join(os.environ.get("JOBS_FOLDER") or os.path.expanduser(criteria().get("folder") or "~/Documents/Job applications"), f"{dt.date.today():%Y-%m-%d} {slug(e['company'], 30)} {slug(e['title'], 40)}")
+        return {"ok": False, "id": e["id"], "refused": p1 + p2, "next": "fix exactly these and run tailor again; the facts are in facts.json and nothing else may be said"}
+    folder = os.path.join(jobs_folder(), f"{dt.date.today():%Y-%m-%d} {slug(e['company'], 30)} {slug(e['title'], 40)}")
     os.makedirs(folder, exist_ok=True)
     who = slug(f.get("name"), 30).replace("-", "_")
-    cv_out, letter_out = os.path.join(folder, f"{who}_CV.pdf"), os.path.join(folder, f"{who}_Letter_{slug(e['company'], 24)}.pdf")
+    cv_out, letter_out = os.path.join(folder, f"{who}_CV.pdf"), os.path.join(folder, f"{who}_{LETTER_WORD.get(letter_data.get('language'), 'Letter')}_{slug(e['company'], 24)}.pdf")
     job = os.path.join(tempfile.mkdtemp(prefix="jobs-"), "job.json")
     wj(job, {"cv": cv_data, "cv_out": cv_out, "letter": letter_data, "letter_out": letter_out, "layout": layout()})
     r = subprocess.run([python_with("reportlab"), os.path.join(DIR, "render.py"), job], capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -1056,6 +1158,7 @@ RULES_OF_THE_FORM = [
     "Gender, ethnicity, disability, veteran and the like: 'prefer not to say' or left empty; if the form will not go on without a real answer, `jobs.py question`.",
     "Tick only the applicant privacy notice / data processing consent the form requires to apply. Never a newsletter, talent pool, marketing or background-check box.",
     "Before the last button: read the whole form back (every field, the two file names shown). Anything wrong or empty that is required: fix it or stop.",
+    "An answer that reads 'ask me when a form needs it' is not an answer to type in: when the form needs it, `jobs.py question`.",
     "After the last button: wait for the page that confirms it and pass its words to `jobs.py applied ID --proof \"...\"`. No confirming page is not an application: `jobs.py failed`.",
     "What you learnt about this site (the path to the form, the fields, what tripped you, what worked): `jobs.py learn HOST --file notes.md` before you finish, sent or not."]
 
@@ -1127,6 +1230,8 @@ def close(a, state, **more):
 
 def cmd_applied(a):
     rows, e = find(a.id)
+    if e["state"] == "applied":
+        raise Refused("that one is marked as applied already: its stage and its history stay as they are")
     if len(a.proof.strip()) < 12:
         raise Refused("--proof is what the confirming page said, in its words")
     by = "his yes" if e.get("yes_at") and time.time() - e["yes_at"] < 6 * 3600 else ("rule" if (rule_now() or {}).get("left_today", 0) > 0 else ("his yes in the chat" if gate() is None else ""))
@@ -1138,13 +1243,27 @@ def cmd_applied(a):
     return {"id": e["id"], "state": "applied", "say": f"Applied: {e['title']} at {e['company']}.", "left_today": (rule_now() or {}).get("left_today")}
 
 
+def mark_applied(e, by, note=""):
+    """they applied themselves and say so: the application starts its life here, once"""
+    if e["state"] == "applied":
+        raise Refused("that one is marked as applied already: its stage and its history stay as they are")
+    note = " ".join(str(note or "").split())[:400]
+    today = dt.date.today().isoformat()
+    e.update({"state": "applied", "applied_on": today, "by": by, "proof": note or "marked as applied by hand", "stage": "applied", "outcome": "", "when": "",
+              "history": [{"at": today, "what": "applied", "note": note}]})
+    return e
+
+
 def cmd_needs_him(a):
     e = close(a, "needs_him", needs=a.why.strip()[:400], needs_at=(a.at or "").strip(), needs_since=time.strftime("%Y-%m-%d %H:%M"))
     return {"id": e["id"], "state": "needs_him", "say": f"{e['title']} at {e['company']} needs you: {e['needs']}"}
 
 
 def cmd_decline(a):
-    """he said no to a posting (fit, ready or needs_him): it goes to Passed over"""
+    """they said no to a posting (fit, ready or needs_him): it goes to Passed over"""
+    _, e = find(a.id)
+    if e["state"] == "applied":
+        raise Refused("that application was sent: it cannot be passed over. Close it under Applications instead (withdrawn, rejected, no answer)")
     e = close(a, "skipped", why="declined by him" + (": " + a.why.strip()[:300] if a.why.strip() else ""), declined=int(time.time()))
     return {"id": e["id"], "state": "skipped", "say": f"Passed over: {e['title']} at {e['company']}."}
 
@@ -1196,7 +1315,10 @@ def cmd_account(a):
 
 
 def jobs_folder():
-    return os.environ.get("JOBS_FOLDER") or os.path.expanduser(criteria().get("folder") or "~/Documents/Job applications")
+    """where the CVs and letters are kept: JOBS_FOLDER, else what they chose, else Documents (or, when the data lives
+    somewhere of its own through JOBS_HOME, a folder inside it: a second set of data never writes into the first one's)"""
+    own = os.path.join(HOME, "applications") if os.environ.get("JOBS_HOME") else "~/Documents/Job applications"
+    return os.path.normpath(os.environ.get("JOBS_FOLDER") or os.path.expanduser(criteria().get("folder") or own))
 
 
 def documents_folder():
@@ -1396,6 +1518,24 @@ def follow_up_due(e):
     return e.get("state") == "applied" and stage_of(e) in ("applied", "replied") and waiting_days(e) >= days
 
 
+def day_of(text):
+    """a day as people type it (2027-01-15, 15.01.2027, 15/01/2027, with or without a time) -> 2027-01-15 or 2027-01-15 14:30"""
+    t = " ".join(str(text or "").replace("T", " ").split())
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?: (\d{1,2})[:h.](\d{2}))?", t) or None
+    if m:
+        y, mo, d = int(m[1]), int(m[2]), int(m[3])
+    else:
+        m = re.match(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?: (\d{1,2})[:h.](\d{2}))?", t)
+        if not m:
+            raise Refused(f"{text!r} is not a day I can read: give it as 2027-01-15 or 15.01.2027")
+        d, mo, y = int(m[1]), int(m[2]), int(m[3])
+    try:
+        day = dt.date(y, mo, d)
+    except ValueError:
+        raise Refused(f"{text!r} is not a day in the calendar")
+    return day.isoformat() + (f" {int(m[4]):02d}:{m[5]}" if m[4] else "")
+
+
 def cmd_stage(a):
     """moves an application on, or notes something that happened: --stage, or --event "followed up" """
     rows, e = find(a.id)
@@ -1405,6 +1545,8 @@ def cmd_stage(a):
     note, when, outcome = " ".join(str(getattr(a, "note", "") or "").split())[:400], str(getattr(a, "when", "") or "").strip()[:40], str(getattr(a, "outcome", "") or "").strip()
     if stage and stage not in dict(STAGES):
         raise Refused("a stage is one of: " + ", ".join(k for k, _ in STAGES))
+    if when:
+        when = day_of(when)
     if not stage and not event:
         raise Refused("say what happened: --stage, or --event")
     if stage == "closed" and outcome not in OUTCOMES:
@@ -1439,7 +1581,7 @@ def cmd_status(a):
     say = (f"{c['applied']} applied, {c['ready']} ready with CV and letter, {c['fit']} judged a fit and waiting for their documents, {c['new']} not judged yet, "
            f"{c['needs_him']} need you, {c['skipped']} passed over.")
     r = rule_now()
-    return {"counts": c, "answers_missing": missing, "say": say, "rule": r or "none: each application needs his yes"}
+    return {"counts": c, "answers_missing": missing, "say": say, "rule": r or "none: each application needs your yes"}
 
 
 def cmd_answers(a):

@@ -170,14 +170,11 @@ def example(name):
 
 
 def answer_json(prompt):
-    text = W.ask(prompt)
-    a, b = text.find("{"), text.rfind("}")
-    try:
-        d = json.loads(text[a:b + 1])
-    except ValueError:
-        raise C.Refused("the draft that came back could not be read; try once more")
-    if not isinstance(d, dict):
-        raise C.Refused("the draft that came back could not be read; try once more")
+    d, wrong = C.obj(W.ask(prompt))
+    if d is None:
+        d, wrong = C.obj(W.ask(prompt + C.JSON_AGAIN.format(why=wrong)))
+    if d is None:
+        raise C.Refused(f"what {W.agent()[0] or 'the agent'} answered could not be read, twice ({wrong}); try once more")
     return d
 
 
@@ -261,7 +258,10 @@ title_any: words one of which a posting's TITLE must contain to be looked at at 
   fitting title could carry, in the local languages too. Matching is from the start of a word; a word of three
   letters or fewer matches only as a whole word.
 not: words that rule a title out at once (levels far too junior or senior for them, kinds of role they excluded).
-  A word followed by a space, like "intern ", matches only as a whole word.
+  Matching is from the start of a word, so "intern" also rules out "internal" and "international": a word followed
+  by a space, like "intern ", matches only as a whole word. Never a word that is the start of a word naming their
+  own field or where they work (for a nurse, "médecin" would throw out every "service de médecine": write
+  "médecin " or leave it out), and no short abbreviation that could stand in a title they want.
 not_companies: their current employer (from the facts), and employers they said they do not want.
 sources: efinancialcareers only if they look in finance; jobs_ch only if the country is Switzerland.
 questions: at most five short questions where their goal leaves something open that changes the search
@@ -285,6 +285,8 @@ def draft_criteria(goal="", note=lambda **k: None):
     out = {"goal": goal, "rubric": rub, "made": int(time.time()), "questions": [str(q) for q in d.get("questions") or []][:5]}
     for k in ("exclude", "places", "search_places", "searches", "linkedin_searches", "linkedin_places", "title_any", "not", "not_companies", "languages"):
         out[k] = [str(x) for x in d.get(k) or [] if str(x).strip()]
+    own = " " + C.fold(" ".join([goal] + out["title_any"] + out["searches"] + [str(r.get("title") or "") + " " + str(x.get("employer") or "") for x in f.get("experience") or [] for r in x.get("roles") or []])) + " "
+    out["not"] = [n if n.endswith(" ") or not re.search(r"(?<![a-z])" + re.escape(C.fold(n).strip()) + r"[a-z]", own) else n.strip() + " " for n in out["not"]]      # a word that starts one of their own words rules out whole words only
     out["regions"] = [r for r in d.get("regions") or [] if isinstance(r, dict) and r.get("key")]
     out["experience"], out["location_rule"] = str(d.get("experience") or ""), str(d.get("location_rule") or "")
     country = d.get("country") if isinstance(d.get("country"), dict) else {}
@@ -311,6 +313,8 @@ def keep_old(path):
 
 def accept_profile(body=None):
     """the proposal (or the person's corrected version of it) becomes their facts, projects, style and layout"""
+    if not proposal("profile"):
+        raise C.Refused("there is no draft of your profile waiting: it was accepted already. To change something, edit it under Profile.")
     p = {**(proposal("profile") or {}), **(body or {})}
     done = []
     if isinstance(p.get("facts"), dict) and p["facts"].get("name"):
@@ -345,9 +349,11 @@ CRITERIA_KEYS = ("goal", "rubric", "min_fit", "exclude", "experience", "location
 
 
 def accept_criteria(body=None):
+    if not proposal("criteria"):
+        raise C.Refused("there is no draft of your search waiting: it was accepted already. To change something, edit it under Profile.")
     p = {**(proposal("criteria") or {}), **(body or {})}
     if not p.get("goal") or not p.get("rubric"):
-        raise C.Refused("nothing to accept: the draft has no goal or no scoring")
+        raise C.Refused("this draft cannot be accepted yet: it does not say what you are looking for, or how to score it")
     C.cmd_setup(None)                                   # makes the profile folder from the examples when it is not there
     c = C.criteria()
     keep_old(C.prof("criteria.json"))

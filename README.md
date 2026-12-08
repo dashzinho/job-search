@@ -132,7 +132,7 @@ Everything of yours is in `.job-search` in your user folder (or wherever `JOBS_H
 (facts, criteria, answers, projects, style, layout, your documents, your own sites), `accounts.json`, `sites/` (what
 was learnt about each careers site). Back that folder up and you have everything. Before a draft replaces part of
 your profile, the old file is copied to `profile/before/`. CVs and letters go to the folder named in your profile
-(`~/Documents/Job applications` unless you choose another).
+(`~/Documents/Job applications` unless you choose another; with `JOBS_HOME` set, an `applications` folder inside it).
 
 Giving the app to someone else: `python package.py` writes `dist/job-search.zip`; your data is not in this folder, so it cannot go in.
 

@@ -223,14 +223,15 @@ folder when they want a spreadsheet.
 
 General rules (the tool checks most of them):
 - The headline is about the person, first person, plain words; it names the role by the posting's title and the
-  company; it never states their current title or employer. About 350 characters at most.
+  company; it never states their current title or employer. Three or four sentences, 600 characters at most.
 - A role left out keeps its bullets from `facts.json`. Put first what the posting asks for; drop what does not
   matter to it. A bullet stays their own bullet, reworded at most.
-- The language of the posting; never translate a name, a title or a product.
+- The language of the posting when it is one of the person's languages (`criteria.json`, `languages`), German included;
+  never translate a name, a title or a product.
 - The letter: 3 to 5 paragraphs, 170 to 400 words, names the company. It is NOT the CV reworded: at most one
   paragraph on their work; the rest draws on `projects.json` (their own projects and interests, described as they
   are there; pick the two or three that answer what THIS posting asks and say how).
-- Never a private figure (an amount, a balance, an account, a position). No filler ("passionate", "dynamic").
+- Never an amount of money that is not in their CV, never a balance, an account or a position. No filler ("passionate", "dynamic").
   Anything about the company comes from the posting text only.
 - Then `jobs.py style`: the person's own rules for both documents. They apply to every CV and letter and win over
   the general ones.
