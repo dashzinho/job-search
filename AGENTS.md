@@ -28,3 +28,14 @@ anything is sent, their passwords).
 Everything of theirs is in `.job-search` in their user folder (`jobs.py setup` prints where), outside this folder. Do not copy any of it anywhere else, and do not commit it.
 
 Changing the app itself: the code is in `app/`, the tests run with `python -m unittest discover tests`.
+
+How it is laid out. Each file says at its top what it is for; a file uses only those above it in this list.
+- `posting.py` what a posting is: every field it may have. A new field is added there first.
+- `store.py` the postings on disk. Read, change, save: only what you changed is written, so two programs can work at once.
+- `log.py` what went wrong, in `.job-search/logs/app.log`. An `except` that lets the app go on calls `log.caught(...)`.
+- `base.py` where their data is and how it is read; then `postings.py` (coming in, being judged), `checks.py` (nothing
+  invented), `search.py`, `boards.py`, `documents.py`, `applying.py`, `tracking.py`, `page.py`.
+- `core.py` the front door to all of these (`core.find`, `core.cmd_search`, ...) and the command line.
+- `work.py` everything done in the background. Start nothing long in a thread of your own.
+- On top: `writer.py`, `flow.py`, `assist.py`, `interview.py`, `sources.py` (what a model is asked), `autopilot.py` with
+  `formfill.py` (forms, in a browser), and `server.py` with `static/` (the page).

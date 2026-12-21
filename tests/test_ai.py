@@ -3,6 +3,7 @@ import io, json, os, shutil, sys, tempfile, threading, unittest, zipfile
 from types import SimpleNamespace as NS
 
 HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
+os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
 os.environ["JOBS_HOME"] = HOME
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app import assist as A, core as C, flow as F, interview as I, writer as W      # noqa: E402

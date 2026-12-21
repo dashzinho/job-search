@@ -6,7 +6,7 @@ France"): nothing about the person, the posting or the search. The map itself is
 Any country, and several at once: the outlines drawn are those of the countries the postings are in."""
 import json, re, threading, time, urllib.parse, urllib.request
 
-from . import core as C
+from . import core as C, log
 
 CACHE = C.data("geo.json")
 STATE = {"running": False}
@@ -100,6 +100,7 @@ def fill(places, lock=None, pause=1.1):
                     keep(BORDER + cc, outline(name))
                     time.sleep(pause)
         except Exception:
+            log.caught("geo work")
             pass                                # no network, or asked to slow down: the next look at the map goes on
         finally:
             STATE["running"] = False

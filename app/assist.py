@@ -12,7 +12,7 @@ profile. Nothing a model wrote becomes a "fact" without the person having seen i
 import json, os, re, shutil, subprocess, sys, time, zipfile
 from xml.etree import ElementTree
 
-from . import core as C, writer as W
+from . import core as C, work, writer as W
 
 FOLDER = C.prof("materials")
 TEXTS = os.path.join(FOLDER, ".text")
@@ -376,24 +376,9 @@ def accept_criteria(body=None):
 
 def start(what, lock=None, **kw):
     """a draft in the background, for the page: what = "profile" | "criteria" """
-    key = "draft-" + what
-    if (W.STATE.get(key) or {}).get("running"):
-        raise C.Refused("that draft is being written already")
     if not W.agent()[1]:
         raise C.Refused("no agent to write with on this computer: install Claude Code or Codex and sign in, or fill the profile in by hand")
-    W.STATE[key] = {"running": True, "step": "starting", "error": "", "done": 0, "started": int(time.time())}
-
-    def work():
-        import threading  # noqa: F401
-        try:
-            (draft_profile if what == "profile" else draft_criteria)(note=lambda **k: W.STATE[key].update(k), **kw)
-        except Exception as ex:
-            W.STATE[key]["error"] = str(ex)[:400]
-        finally:
-            W.STATE[key].update({"running": False, "step": "", "done": int(time.time())})
-    import threading
-    threading.Thread(target=work, daemon=True).start()
-    return {"started": True}
+    return work.start("draft-" + what, lambda note: (draft_profile if what == "profile" else draft_criteria)(note=note, **kw), busy="that draft is being written already")
 
 
 def main(argv):

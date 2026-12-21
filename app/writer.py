@@ -10,10 +10,10 @@ model to be fixed, a few times at most. Nothing is sent anywhere by this.
 import json, os, shutil, subprocess, tempfile, threading, time
 from types import SimpleNamespace as NS
 
-from . import core as C
+from . import core as C, log, work
 
 TRIES = 4
-STATE = {}          # posting id -> {"running", "step", "try", "error", "refused", "done"}: for whoever watches (the page)
+STATE = work.STATE  # posting id -> {"running", "step", "try", "error", "refused", "done"}: for whoever watches (the page)
 
 RULES = """You write two documents for ONE job application: a tailored CV and a motivation letter, for the person whose
 facts are given. Answer with ONE JSON object and nothing else, no code fence, no comment:
@@ -176,6 +176,7 @@ def opening(cv, letter, e, refused=()):
         text = ask("\n\n".join(parts))
         new = " ".join(str((C.obj(text)[0] or {}).get("headline") or "").split())
     except Exception:
+        log.caught("writer opening")
         return first
     return new if 40 <= len(new) <= 650 else first
 
@@ -249,21 +250,12 @@ def start(pid, lock=None):
     """the same in the background, for the page"""
     _, e = C.find(pid)
     pid = e["id"]
-    if (STATE.get(pid) or {}).get("running"):
-        raise C.Refused("this one is being written already")
-    if sum(1 for s in STATE.values() if s.get("running")) >= 2:
-        raise C.Refused("two are being written already: wait for one to finish")
     if not agent()[1]:
         raise C.Refused("no agent to write with on this computer: install Claude Code or Codex and sign in, or let your own agent write")
-    STATE[pid] = {"running": True, "step": "starting", "try": 0, "error": "", "refused": [], "done": 0, "started": int(time.time())}
 
-    def work():
-        try:
-            r = write(pid, lock, note=lambda **k: STATE[pid].update(k))
-            STATE[pid].update({"refused": [] if r.get("ok", True) else r.get("refused") or [], "error": "" if r.get("ok", True) else r.get("say", ""), "tries": r.get("tries")})
-        except Exception as ex:
-            STATE[pid]["error"] = str(ex)[:400]
-        finally:
-            STATE[pid].update({"running": False, "step": "", "done": int(time.time())})
-    threading.Thread(target=work, daemon=True).start()
+    def after(r):
+        good = r.get("ok", True)
+        return {"refused": [] if good else r.get("refused") or [], "error": "" if good else r.get("say", ""), "tries": r.get("tries")}
+    work.start(pid, lambda note: write(pid, lock, note=note), kind="write", most=2, after=after, refused=[], **{"try": 0},
+               busy="this one is being written already", full="two are being written already: wait for one to finish")
     return {"started": True, "id": pid, "with": agent()[0]}

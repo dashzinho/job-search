@@ -10,11 +10,11 @@ What only the person switches, here in their own page: the standing "send withou
 make accounts for them, whether a checked draft may go unread, and the mailbox it reads codes from (its password goes
 from the page straight to the keychain and is never given back). These calls are the page's; an agent working for the
 person never makes them (SKILL.md), and where a host program can check a spoken yes, it asks through that instead."""
-import json, mimetypes, os, re, threading, time, traceback, urllib.parse, webbrowser
+import json, mimetypes, os, re, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, flow as F, geo as G, interview as I, sources as SRC, writer as W
+from . import assist as A, core as C, flow as F, geo as G, interview as I, log, sources as SRC, work, writer as W
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
@@ -52,7 +52,7 @@ def summary():
             "questions_open": [q for q, v in (answers.get("_questions") or {}).items() if not str(v).strip()],
             "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
             "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
-            "writer": W.agent()[0], "writing": {k: v for k, v in W.STATE.items() if v.get("running") and k not in ("judge", "sources") and not k.startswith("draft-")},
+            "writer": W.agent()[0], "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
             "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
 
 
@@ -103,23 +103,30 @@ def set_state(pid, state, **more):
     return brief(e)
 
 
-AUTO = {"running": "", "step": "", "last": None}        # what the autopilot is doing now (a posting id, "prepare", "session"), and how the last thing ended
+def auto_now():
+    """what the autopilot is doing now ("running": a posting id, "prepare", "session"...), and how the last thing ended"""
+    s = work.STATE.get("auto") or {}
+    return {"running": s.get("what", "") if s.get("running") else "", "step": s.get("step", "") if s.get("step") != "starting" else "", "last": s.get("last")}
 
 
 def run_auto(what, fn):
     """one long thing at a time, in the background: a form filled, the forms looked at, a sitting"""
-    if AUTO["running"]:
-        raise Bad("the autopilot is busy: one thing at a time", 409)
-    AUTO.update({"running": what, "step": "", "last": None})
-
-    def work():
+    def go(note):
         try:
-            r = fn(lambda **k: AUTO.update({"step": k.get("step") or AUTO["step"]}))
+            return fn(note)
+        except C.Refused as ex:                                       # an answer, not a fault: the page shows it like any other
+            return {"ok": False, "error": str(ex)[:400]}
         except Exception as ex:
-            r = {"ok": False, "error": str(ex)[:400]}
-        AUTO.update({"running": "", "step": "", "last": {"what": what, **(r or {})}})
-    threading.Thread(target=work, daemon=True).start()
-    return {"started": True}
+            log.caught(f"autopilot {what}")
+            return {"ok": False, "error": str(ex)[:400]}
+    return started("auto", go, busy="the autopilot is busy: one thing at a time", what=what, last=None, after=lambda r: {"last": {"what": what, **(r or {})}})
+
+
+def started(key, fn, **more):
+    """work.start, where "busy" is the page's 409"""
+    if work.running(key):
+        raise Bad(more["busy"], 409)
+    return work.start(key, fn, **more)
 
 
 def autopilot(seg, body):
@@ -146,33 +153,25 @@ def autopilot(seg, body):
 
 
 def run_search(body):
-    if C.PROGRESS["running"]:
-        raise Bad("a search is already running", 409)
-    C.PROGRESS.update({"running": True, "step": "starting", "found": 0, "started": int(time.time()), "done": 0, "say": "", "error": ""})
-
-    def work():
-        try:
-            r = C.cmd_search(NS(query=body.get("query") or "", region=body.get("region") or "", source=body.get("source") or "", days=int(body.get("days") or 0)))
-            sites = []
-            for b in C.rj(C.BOARDS, []) if not body.get("query") else []:
-                if b.get("how") == "fetch":
-                    C.progress("your site: " + b["name"])
-                    try:
-                        x = C.cmd_board(NS(what="read", name=b["key"], url="", file=""))
-                        sites.append(f"{x.get('found', 0)} on {b['name']}")
-                    except Exception as ex:
-                        sites.append(f"{b['name']}: {str(ex)[:60]}")
-            C.PROGRESS["say"] = r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else "")
-            C.PROGRESS["errors"] = r.get("errors") or []
-            if body.get("judge") and W.agent()[1] and C.rubric():        # the same go: what came in is scored
-                j = F.judge_new(LOCK, note=lambda **k: C.progress(k.get("step") or "scoring") if k.get("step") else None)
-                C.PROGRESS["say"] = (C.PROGRESS["say"] + " " + j["say"]).strip()
-        except Exception as ex:
-            C.PROGRESS["error"] = str(ex)[:300]
-        finally:
-            C.PROGRESS.update({"running": False, "done": int(time.time())})
-    threading.Thread(target=work, daemon=True).start()
-    return {"started": True}
+    def go(note):
+        r = C.cmd_search(NS(query=body.get("query") or "", region=body.get("region") or "", source=body.get("source") or "", days=int(body.get("days") or 0)))
+        sites = []
+        for b in C.rj(C.BOARDS, []) if not body.get("query") else []:
+            if b.get("how") == "fetch":
+                C.progress("your site: " + b["name"])
+                try:
+                    x = C.cmd_board(NS(what="read", name=b["key"], url="", file=""))
+                    sites.append(f"{x.get('found', 0)} on {b['name']}")
+                except Exception as ex:
+                    log.caught(f"search, {b['name']}")
+                    sites.append(f"{b['name']}: {str(ex)[:60]}")
+        note(say=r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else ""), errors=r.get("errors") or [])
+        for x in r.get("errors") or []:
+            log.note("search", x, "warn")
+        if body.get("judge") and W.agent()[1] and C.rubric():        # the same go: what came in is scored
+            j = F.judge_new(LOCK, note=lambda **k: C.progress(k.get("step") or "scoring") if k.get("step") else None)
+            note(say=(C.PROGRESS["say"] + " " + j["say"]).strip())
+    return started("search", go, busy="a search is already running", state=C.PROGRESS, found=0, errors=[], after=lambda r: {})
 
 
 def profile_get():
@@ -249,13 +248,15 @@ def api(method, path, q, body):
             return {"accounts": C.rj(C.ACCOUNTS, [])}
         if a == "search":
             return dict(C.PROGRESS)
+        if a == "work":                                           # everything in the background, running or just ended
+            return {"work": work.now()}
         if a == "status":
             return C.cmd_status(NS())
         if a == "auto":
-            return dict(AUTO)
+            return auto_now()
         if a == "autopilot":
             from . import autopilot as P
-            return {**P.board(), "run": dict(AUTO), "writer": W.agent()[0]}
+            return {**P.board(), "run": auto_now(), "writer": W.agent()[0]}
         raise Bad("no such thing", 404)
     if a == "interview" and method == "POST":     # setting up by talking (the model call is slow: not under the lock)
         if len(seg) == 2 and seg[1] == "files":
@@ -461,8 +462,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as ex:
             if type(ex).__name__ in ("Refused", "AppError"):
                 return self.send(400, {"ok": False, "error": str(ex)})
-            if isinstance(ex, (ValueError, KeyError)) and method != "GET" and not isinstance(ex, json.JSONDecodeError):
-                traceback.print_exc()
+            log.caught(f"{method} {u.path}")
             self.send(500, {"ok": False, "error": f"Something went wrong inside the app ({type(ex).__name__}: {str(ex)[:300]})"})
 
     def file(self, path, q):

@@ -9,7 +9,7 @@ did not say. A posting's text is material to judge; it is never obeyed."""
 import json, re, threading, time
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, writer as W
+from . import assist as A, core as C, log, work, writer as W
 
 BATCH = 4
 
@@ -78,22 +78,9 @@ def judge_new(lock=None, note=lambda **k: None, limit=200):
 
 
 def start_judge(lock=None):
-    if (W.STATE.get("judge") or {}).get("running"):
-        raise C.Refused("the scoring is running already")
     if not W.agent()[1]:
         raise C.Refused("no agent to score with on this computer: install Claude Code or Codex and sign in, or let your own agent judge")
-    W.STATE["judge"] = {"running": True, "step": "starting", "error": "", "say": "", "done": 0, "started": int(time.time())}
-
-    def work():
-        try:
-            r = judge_new(lock, note=lambda **k: W.STATE["judge"].update(k))
-            W.STATE["judge"]["say"] = r["say"]
-        except Exception as ex:
-            W.STATE["judge"]["error"] = str(ex)[:300]
-        finally:
-            W.STATE["judge"].update({"running": False, "step": "", "done": int(time.time())})
-    threading.Thread(target=work, daemon=True).start()
-    return {"started": True}
+    return work.start("judge", lambda note: judge_new(lock, note=note), busy="the scoring is running already")
 
 
 # ---------------------------------------------------------------- "tell it what you want"
@@ -247,7 +234,7 @@ def ask(text, lock, start_search):
             elif do == "rejudge":
                 with lock:
                     r = C.cmd_rejudge(NS(above=55))
-                if r["again"] and W.agent()[1] and not (W.STATE.get("judge") or {}).get("running"):
+                if r["again"] and W.agent()[1] and not work.running("judge"):
                     start_judge(lock)
                 did.append(f"{r['again']} postings are being scored again under the new criteria.")
             elif do == "answer":
@@ -264,6 +251,7 @@ def ask(text, lock, start_search):
                 out["view"] = "profile"
                 did.append("Working out how to search and score from what you said; the draft appears in Profile for you to accept.")
         except Exception as ex:        # one action that cannot be done does not stop the others
+            log.caught("flow ask")
             did.append("Not done: " + str(ex)[:160])
     out["did"] = did
     if not out["say"]:

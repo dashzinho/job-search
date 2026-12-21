@@ -1,0 +1,89 @@
+"""A tailored CV and letter checked, drawn as PDF, and the folder they are kept in."""
+import datetime as dt, json, os, shutil, subprocess, tempfile, time
+
+from .base import (DIR, HOME, Refused, criteria, data, facts, find, layout, python_with, rj, save_ledger, slug, wj)
+from .checks import (LETTER_WORD, check_cv, check_letter)
+
+
+def cmd_tailor(a):
+    rows, e = find(a.id)
+    if e["state"] not in ("fit", "ready", "needs_him"):
+        raise Refused(f"that posting is {e['state']}: only one judged a fit gets a CV and a letter")
+    f = facts()
+    cv_in, letter_in = rj(a.cv, None), rj(a.letter, None)
+    if not isinstance(cv_in, dict) or not isinstance(letter_in, dict):
+        raise Refused("--cv and --letter are JSON files (see SKILL.md for their shape)")
+    cv_data, p1 = check_cv(cv_in, f, e)
+    letter_data, p2 = check_letter(letter_in, f, e)
+    if p1 + p2:
+        return {"ok": False, "id": e["id"], "refused": p1 + p2, "next": "fix exactly these and run tailor again; the facts are in facts.json and nothing else may be said"}
+    folder = os.path.join(jobs_folder(), f"{dt.date.today():%Y-%m-%d} {slug(e['company'], 30)} {slug(e['title'], 40)}")
+    os.makedirs(folder, exist_ok=True)
+    who = slug(f.get("name"), 30).replace("-", "_")
+    cv_out, letter_out = os.path.join(folder, f"{who}_CV.pdf"), os.path.join(folder, f"{who}_{LETTER_WORD.get(letter_data.get('language'), 'Letter')}_{slug(e['company'], 24)}.pdf")
+    job = os.path.join(tempfile.mkdtemp(prefix="jobs-"), "job.json")
+    wj(job, {"cv": cv_data, "cv_out": cv_out, "letter": letter_data, "letter_out": letter_out, "layout": layout()})
+    r = subprocess.run([python_with("reportlab"), os.path.join(DIR, "render.py"), job], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    try:
+        pages = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        raise Refused("the PDFs could not be drawn: " + (r.stderr or r.stdout)[-300:])
+    missing = pages.pop("missing", "")
+    if missing:                                         # better no PDF than one with black squares in a name
+        for p in (cv_out, letter_out):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        raise Refused(f"these letters cannot be printed with the fonts on this computer: {' '.join(missing)}. Install a font that has them (Arial, Liberation Sans or DejaVu Sans), or write them differently in the facts.")
+    over = [k for k, v in pages.items() if v > 1]
+    if over:
+        return {"ok": False, "id": e["id"], "refused": [f"{k.split('_')[0]}: {pages[k]} pages (one page each: cut bullets or sentences)" for k in over], "next": "shorten and run tailor again"}
+    wj(os.path.join(folder, "posting.json"), {k: e.get(k) for k in ("title", "company", "location", "url", "source", "text")})
+    wj(os.path.join(folder, "cv.json"), cv_in); wj(os.path.join(folder, "letter.json"), letter_in)
+    e.update({"state": "ready", "folder": folder, "cv": cv_out, "letter": letter_out, "tailored": int(time.time())})
+    save_ledger(rows)
+    return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder,
+            "next": f"applying: jobs.py apply {e['id']} (the jobs skill, 'Applying'); `jobs.py page` shows them all"}
+
+
+def preview(kind="cv", look=None):
+    """a PDF of how their documents look, from their facts as they are: the bytes"""
+    f = facts()
+    if not (f.get("name") and f.get("experience")):
+        raise Refused("a preview needs your facts first (your name and your experience)")
+    cv_data, _ = check_cv({"headline": "Here go two sentences written for each posting: what you have done that proves you can do that role, and why you want it."}, f)
+    sample = {**{k: f.get(k) for k in ("name", "location", "phone", "email", "linkedin")}, "to": ["The company", "Its city"], "date": f"{(f.get('location') or '').split(',')[0]}, {dt.date.today():%d %B %Y}".strip(", "),
+              "subject": "Application: the role", "greeting": "Dear hiring team,", "closing": "Kind regards,",
+              "paragraphs": ["This is how a letter of yours is laid out. Its words are written for each posting, from your facts and your own projects only, and checked against them before anything is drawn."] * 3}
+    out = os.path.join(tempfile.mkdtemp(prefix="jobs-"), "preview.pdf")
+    job = out + ".json"
+    wj(job, {"layout": {**layout(), **(look or {})}, **({"cv": cv_data, "cv_out": out} if kind == "cv" else {"letter": sample, "letter_out": out})})
+    r = subprocess.run([python_with("reportlab"), os.path.join(DIR, "render.py"), job], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if not os.path.isfile(out):
+        raise Refused("the preview could not be drawn: " + (r.stderr or r.stdout)[-300:])
+    with open(out, "rb") as fh:
+        data = fh.read()
+    shutil.rmtree(os.path.dirname(out), ignore_errors=True)
+    return data
+
+
+def jobs_folder():
+    """where the CVs and letters are kept: JOBS_FOLDER, else what they chose, else Documents (or, when the data lives
+    somewhere of its own through JOBS_HOME, a folder inside it: a second set of data never writes into the first one's)"""
+    own = os.path.join(HOME, "applications") if os.environ.get("JOBS_HOME") else "~/Documents/Job applications"
+    return os.path.normpath(os.environ.get("JOBS_FOLDER") or os.path.expanduser(criteria().get("folder") or own))
+
+
+def documents_folder():
+    """his own documents (permit, ID, diplomas) to upload on forms: criteria.json documents_folder, relative to the jobs folder"""
+    rel = criteria().get("documents_folder")
+    return os.path.join(jobs_folder(), rel) if rel else None
+
+
+def documents():
+    """the NAMES of his documents (never their content)"""
+    top = documents_folder()
+    if not top or not os.path.isdir(top):
+        return []
+    return sorted(os.path.join(r, n) for r, _, fs in os.walk(top) for n in fs if not n.startswith(("~$", ".")))

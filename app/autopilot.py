@@ -31,9 +31,9 @@ person unless they switched auto.accounts on. A check that asks who is there (a 
 import datetime as dt, json, os, random, re, subprocess, sys, time
 from types import SimpleNamespace as NS
 
-from . import autofill, core as C, vault
+from . import autofill, core as C, log, vault
 
-LOG = C.data("auto.json")
+TRIED = C.data("auto.json")
 LOCK = C.data("auto.lock")
 NEVER = r"linkedin\.|indeed\.|xing\.|glassdoor\.|efinancialcareers\.|stepstone\.|monster\.|jobs\.ch|jobup\.ch"
 WORKER = os.path.join(C.DIR, "formfill.py")
@@ -95,17 +95,17 @@ def set_mail(host, user, secret=None, port=None):
     return {**alone(), "ok": not why, "say": why or "The mailbox opens. Confirmation codes are read from it, and nothing else."}
 
 
-def log():
-    return [x for x in C.rj(LOG, []) if isinstance(x, dict)][-400:]
+def tried():
+    return [x for x in C.rj(TRIED, []) if isinstance(x, dict)][-400:]
 
 
 def note(host, jid, mode, result):
-    C.wj(LOG, log() + [{"at": int(time.time()), "day": dt.date.today().isoformat(), "host": host, "id": jid, "mode": mode, "result": result}])
+    C.wj(TRIED, tried() + [{"at": int(time.time()), "day": dt.date.today().isoformat(), "host": host, "id": jid, "mode": mode, "result": result}])
 
 
 def pace(host, sending):
     """(seconds still to wait before this site may be opened, why it may not be opened at all today or '')"""
-    L, rows, today = limits(), log(), dt.date.today().isoformat()
+    L, rows, today = limits(), tried(), dt.date.today().isoformat()
     sent = [x for x in rows if x.get("day") == today and x.get("result") in ("sent", "unsure") and x.get("mode") == "send"]
     if sending and len(sent) >= L["a_day"]:
         return 0, f"{L['a_day']} applications were sent by themselves today: that is the day's limit (criteria.json auto.a_day)"
@@ -269,6 +269,7 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
                 return one(jid, dry=dry, show=show, yes=yes, wait=True, again=again, review=review, minutes=minutes, _redo=True)
             except C.Refused:
                 pass
+    log.note("auto", f"{jid} {mode}: {res}" + (f" ({word[:160]})" if word else ""))
     base = {"id": jid, "title": e["title"], "company": e["company"], "result": res, "mode": mode, "filled": len(r.get("filled") or []), "left_empty": [x["field"] for x in r.get("left") or []][:12],
             "never_touched": r.get("traps") or 0, "picture": r.get("shot") or None, "at": r.get("at") or None}
     if res == "sent":
@@ -424,7 +425,7 @@ def board():
                      "questions": [{**q, "draft": (drafts.get(q["question"]) or {}).get("text"), "problems": (drafts.get(q["question"]) or {}).get("problems")} for q in still_open(e)] if key == "questions" else [],
                      "picture": os.path.basename(e["auto"]["shot"]) if (e.get("auto") or {}).get("shot") and os.path.dirname(e["auto"]["shot"]) == (e.get("folder") or "-") else None})
     L, today = limits(), dt.date.today().isoformat()
-    sent = sum(1 for x in log() if x.get("day") == today and x.get("mode") == "send" and x.get("result") in ("sent", "unsure"))
+    sent = sum(1 for x in tried() if x.get("day") == today and x.get("mode") == "send" and x.get("result") in ("sent", "unsure"))
     return {"postings": rows, "counts": {k: sum(1 for r in rows if r["stage"] == k) for k in ("documents", "to_check", "questions", "go", "needs_you", "by_hand")},
             "limits": L, "alone": alone(), "sent_today": sent, "rule": C.rule_now(), "busy": locked()}
 
@@ -525,7 +526,7 @@ def signin(target, minutes=15):
 
 def status():
     L, today = limits(), dt.date.today().isoformat()
-    rows = [x for x in log() if x.get("day") == today]
+    rows = [x for x in tried() if x.get("day") == today]
     sent = sum(1 for x in rows if x.get("mode") == "send" and x.get("result") in ("sent", "unsure"))
     try:
         import playwright  # noqa: F401

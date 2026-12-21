@@ -8,7 +8,7 @@ Nothing is applied to, signed into or sent anywhere: public pages are read, that
 import json, os, re, threading, time
 from types import SimpleNamespace as NS
 
-from . import assist as A, ats, core as C, writer as W
+from . import assist as A, ats, core as C, log, work, writer as W
 
 RULES = """A person is looking for a job. From what you know, name where openings for THEM are published. Answer with ONE JSON
 object and nothing else, no code fence:
@@ -56,6 +56,7 @@ def try_site(name, url, kind=""):
             return {**out, "how": "fetch", "listed": learnt[1], "links": learnt[0]}
         return {**out, "how": "browser" if len(page) > 2000 else ""}
     except Exception:
+        log.caught("sources try_site")
         return out
 
 
@@ -91,6 +92,7 @@ def learn_links(page, url):
             good += bool(p["title"] and len(p["text"]) >= 300)
             time.sleep(0.4)
         except Exception:
+            log.caught("sources learn_links")
             pass
     return (pattern, len(hits)) if good == 2 else None
 
@@ -153,21 +155,9 @@ def suggest(note=lambda **k: None, lock=None):
 
 
 def start(lock=None):
-    if (W.STATE.get("sources") or {}).get("running"):
-        raise C.Refused("it is looking already")
     if not W.agent()[1]:
         raise C.Refused("no agent on this computer to ask: add your sites by hand under Sources")
-    W.STATE["sources"] = {"running": True, "step": "starting", "error": "", "done": 0, "started": int(time.time())}
-
-    def work():
-        try:
-            suggest(note=lambda **k: W.STATE["sources"].update(k), lock=lock)
-        except Exception as ex:
-            W.STATE["sources"]["error"] = str(ex)[:300]
-        finally:
-            W.STATE["sources"].update({"running": False, "step": "", "done": int(time.time())})
-    threading.Thread(target=work, daemon=True).start()
-    return {"started": True}
+    return work.start("sources", lambda note: suggest(note=note, lock=lock), busy="it is looking already")
 
 
 def last():

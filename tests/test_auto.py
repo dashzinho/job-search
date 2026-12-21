@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
 HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
+os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
 os.environ["JOBS_HOME"] = HOME
 os.environ.pop("JOBS_HOST", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

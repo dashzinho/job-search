@@ -3,6 +3,7 @@ import json, os, shutil, sqlite3, sys, tempfile, threading, unittest, urllib.err
 from types import SimpleNamespace as NS
 
 HOME = tempfile.mkdtemp(prefix="jobs-test-")
+os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
 os.environ["JOBS_HOME"] = HOME                      # before the app is imported: it reads this once
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app import core as C, server as S, store      # noqa: E402

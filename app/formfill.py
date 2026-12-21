@@ -25,7 +25,7 @@ It decides nothing about what is true: every value comes from autofill.decide, w
 import json, os, random, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import autofill as A, account as K, mailbox as M, vault as V      # noqa: E402
+from app import autofill as A, account as K, log, mailbox as M, vault as V      # noqa: E402
 
 SCAN = r"""
 () => {
@@ -218,6 +218,7 @@ def settle(page, a=1.2, b=2.4):
     try:
         page.wait_for_load_state("networkidle", timeout=8000)
     except Exception:
+        log.caught("formfill settle")
         pass
     nap(a, b)
 
@@ -232,6 +233,7 @@ def no_cookies(page):
                     nap(0.5, 1.0)
                     return
         except Exception:
+            log.caught("formfill no_cookies")
             pass
 
 
@@ -256,6 +258,7 @@ def options_shown(form):
             if o.is_visible():
                 out.append((o, " ".join(o.inner_text().split())))
         except Exception:
+            log.caught("formfill options_shown")
             pass
     return out
 
@@ -362,6 +365,7 @@ def do(form, f, d, p, ctx, files, look=False):
                 same = A.fold(back) == A.fold(v) or (digits(v) and len(digits(v)) > 6 and digits(back).endswith(digits(v)[-7:]))
             return ("done", v if len(v) < 60 else v[:40] + "…") if same else ("ask", f"the form would not keep the value for: {A.question(f['label'])[:120]}")
     except Exception as ex:
+        log.caught("formfill do")
         why = str(ex).split("\n")[0][:160]
         return ("ask", f"{A.question(f['label'])[:120]} (could not be set: {why})") if f.get("required") else ("left", "could not be set: " + why)
     return "left", "nothing to do"
@@ -415,6 +419,7 @@ def reach(context, page, packet):
     try:
         r = page.goto(url, wait_until="domcontentloaded", timeout=45000)
     except Exception as ex:
+        log.caught("formfill reach")
         return page, None, "the page did not open: " + str(ex).split("\n")[0][:120]
     settle(page)
     if r is not None and r.status in (404, 410):
@@ -465,6 +470,7 @@ def by_mail(page, form, job, since, report):
         else:
             return None
     except Exception:
+        log.caught("formfill by_mail")
         return None
     settle(page, 1.5, 3.0)
     report.setdefault("acct", {})["verified"] = True
@@ -559,6 +565,7 @@ def enter(ctx, page, form, job, report):
                 page, form = newest(ctx, page), got
                 continue
         except Exception as ex:
+            log.caught("formfill enter")
             return None, "the account step broke: " + str(ex).split("\n")[0][:160]
     return None, "the sign-in did not come to an end"
 
@@ -579,6 +586,7 @@ def theirs(page, form, headed, minutes=8):
         try:
             form = Form(page)
         except Exception:
+            log.caught("formfill theirs")
             continue
         if not (form.human or wall(form)):
             settle(page, 1.0, 2.0)
@@ -604,6 +612,7 @@ def seek(context, page):
         try:
             b.click(timeout=6000)
         except Exception:
+            log.caught("formfill seek")
             return page, form, "the button to the form could not be pressed"
         settle(page, 1.5, 3.0)
         if len(context.pages) > before:
@@ -624,6 +633,7 @@ def outcome(page, seconds, before, headed, his_turn=False):
         try:
             f = Form(page)
         except Exception:
+            log.caught("formfill outcome")
             continue
         line = f.sent_line()
         if line and line not in before:
@@ -648,6 +658,7 @@ def launch(pw, home, headless):
         try:
             return pw.chromium.launch_persistent_context(**args, **({"channel": channel} if channel else {}))
         except Exception as ex:
+            log.caught("formfill launch")
             last = ex
     raise RuntimeError("no browser could be started (Chrome, Edge, or `python -m playwright install chromium`): " + str(last).split("\n")[0][:160])
 
@@ -659,6 +670,7 @@ def shot(page, folder, name):
         page.screenshot(path=path, full_page=True)
         return path
     except Exception:
+        log.caught("formfill shot")
         return ""
 
 
@@ -766,6 +778,7 @@ def run(job):
                 try:
                     send.scroll_into_view_if_needed(timeout=3000)
                 except Exception:
+                    log.caught("formfill run")
                     pass
                 how, word = outcome(page, int(job.get("wait_minutes", 20)) * 60, before, True, his_turn=True)
                 if how == "sent":
@@ -789,6 +802,7 @@ def run(job):
             try:
                 ctx.close()
             except Exception:
+                log.caught("formfill run")
                 pass
 
 
@@ -797,6 +811,7 @@ if __name__ == "__main__":
     try:
         res = run(job)
     except Exception as ex:
+        log.caught("formfill")
         res = {"result": "failed", "why": "the browser run broke: " + str(ex).split("\n")[0][:240]}
     sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(res, ensure_ascii=False))

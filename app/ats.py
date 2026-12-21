@@ -11,6 +11,8 @@ read(url, want) -> [{title, company, location, url, text, published}] or None wh
 import html, json, re, time, urllib.parse, urllib.request
 from xml.etree import ElementTree
 
+from . import log
+
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 DETAILS = 40       # at most this many openings are opened one by one in a read
 PAGES = 15         # Workday gives 20 a page
@@ -109,6 +111,7 @@ def read(url, want=lambda title, location: True, company="", pages=PAGES):
                         text = "\n".join(f"{v.get('title', '')}\n{plain(v.get('text'))}" for v in s.values() if isinstance(v, dict))
                         time.sleep(0.3)
                     except Exception:
+                        log.caught("ats read")
                         pass
                 one(j.get("name"), where, f"https://jobs.smartrecruiters.com/{m.group(1)}/{j.get('id')}", text, j.get("releasedDate"), (j.get("company") or {}).get("name") or "")
             if offset + 100 >= int(d.get("totalFound") or 0):
@@ -132,6 +135,7 @@ def read(url, want=lambda title, location: True, company="", pages=PAGES):
                         link = i.get("externalUrl") or link
                         time.sleep(0.3)
                     except Exception:
+                        log.caught("ats read")
                         pass
                 one(j.get("title"), where, link, text, when)
             if len(posts) < 20 or (page + 1) * 20 >= int(d.get("total") or 0):

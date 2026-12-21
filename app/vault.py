@@ -15,6 +15,8 @@ Anywhere else there is no place to keep one, and the app makes no account (`pip 
     new_password()            one a site will take: 20 characters, letters of both cases, digits, signs"""
 import base64, json, os, secrets, string
 
+from . import log
+
 SERVICE = "job-search"
 
 
@@ -25,7 +27,10 @@ def _keyring():
         if isinstance(keyring.get_keyring(), fail.Keyring):
             return None
         return keyring
+    except ImportError:
+        return None
     except Exception:
+        log.caught("vault _keyring")
         return None
 
 
@@ -99,6 +104,7 @@ def get(home, name):
         blob = _read(home).get(name)
         return _dpapi(base64.b64decode(blob), False).decode("utf-8") if blob else ""
     except Exception:
+        log.caught("vault get")
         return ""
 
 
@@ -112,6 +118,7 @@ def forget(home, name):
             if d.pop(name, None) is not None:
                 _write(home, d)
     except Exception:
+        log.caught("vault forget")
         pass
 
 

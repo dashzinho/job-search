@@ -20,7 +20,7 @@ It cannot accept a draft for the person, write a job, a date or a degree into th
 import json, os, re, threading, time
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, sources as SRC, writer as W
+from . import assist as A, core as C, log, sources as SRC, work, writer as W
 
 FILE = C.prof("interview.json")
 NOTE = "What you told the app.txt"
@@ -91,6 +91,7 @@ def learn(lang, texts):
         try:
             r = A.answer_json(TRANSLATE.format(lang=lang) + json.dumps({str(i): t for i, t in enumerate(todo)}, ensure_ascii=False, indent=1))
         except Exception:
+            log.caught("interview learn")
             return
         every = C.rj(I18N, {})
         got = every.setdefault(lang, {})
@@ -283,8 +284,8 @@ def state(lock=None):
     waits = bool(A.proposal("profile") or A.proposal("criteria"))
     return {"turns": d["turns"], "open": areas, "done": not areas and not waits, "deeper": to_offer(d) if not areas else [],
             "proposals": {k: A.proposal(k) for k in ("profile", "criteria")},
-            "drafting": {**{k: bool((W.STATE.get("draft-" + k) or {}).get("running")) for k in ("profile", "criteria")},
-                         "sources": (W.STATE.get("sources") or {}).get("step") or "looking" if (W.STATE.get("sources") or {}).get("running") else ""}}
+            "drafting": {**{k: bool(work.running("draft-" + k)) for k in ("profile", "criteria")},
+                         "sources": (W.STATE.get("sources") or {}).get("step") or "looking" if work.running("sources") else ""}}
 
 
 def brief_state(d):
@@ -310,7 +311,7 @@ def brief_state(d):
             "documents they gave": [f"{m['name']} ({m['kind']})" for m in A.index() if m["name"] != NOTE],
             "profile": profile or "none yet",
             "a draft waits": [k for k in ("profile", "criteria") if A.proposal(k)],
-            "being drafted now": [k for k in ("profile", "criteria") if (W.STATE.get("draft-" + k) or {}).get("running")],
+            "being drafted now": [k for k in ("profile", "criteria") if work.running("draft-" + k)],
             "their goal": c.get("goal") or "not said yet",
             "form answers still missing": [k for k, v in ans.items() if not k.startswith("_") and not str(v).strip()],
             "their own rules now": style or "none",
@@ -438,18 +439,18 @@ def turn(text="", lock=None, files=None):
                     did.append("added the site " + str(s.get("name") or s["url"]))
                 except C.Refused as ex:
                     did.append("not added: " + str(ex)[:120])
-        if r.get("suggest_sources") is True and not (W.STATE.get("sources") or {}).get("running"):
+        if r.get("suggest_sources") is True and not work.running("sources"):
             SRC.start(lock)
             did.append(tr(d, DID["sites"]))
         elif r.get("no_own_sites") is True and "sources" in open_areas():
             c = C.rj(C.prof("criteria.json"), {})
             c["no_own_sites"] = True
             C.wj(C.prof("criteria.json"), c)
-        if r.get("draft_profile") is True and not (W.STATE.get("draft-profile") or {}).get("running") and A.index():
+        if r.get("draft_profile") is True and not work.running("draft-profile") and A.index():
             A.start("profile", lock)
             did.append(tr(d, DID["draft"]))
         goal = str(r.get("goal") or "").strip()
-        if len(goal) >= 30 and goal != (C.criteria().get("goal") or "").strip() and not (W.STATE.get("draft-criteria") or {}).get("running"):
+        if len(goal) >= 30 and goal != (C.criteria().get("goal") or "").strip() and not work.running("draft-criteria"):
             if C.facts().get("name"):
                 C.cmd_setup(None)
                 A.start("criteria", lock, goal=goal)
@@ -497,7 +498,7 @@ def accepted(which):
         return
     put(d, "you", "Accepted " + ("my profile" if which == "profile" else "my search"), event="accepted")
     goal = d.pop("goal", "") if which == "profile" else ""
-    if goal and not A.proposal("criteria") and not (W.STATE.get("draft-criteria") or {}).get("running"):
+    if goal and not A.proposal("criteria") and not work.running("draft-criteria"):
         try:
             A.start("criteria", None, goal=goal)
             put(d, "app", tr(d, GOOD_AND_SEARCH))

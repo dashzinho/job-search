@@ -14,7 +14,7 @@ normal password is not used and is never asked for."""
 import email, email.utils, imaplib, re, time
 from email.header import decode_header, make_header
 
-from . import vault
+from . import log, vault
 
 CODE_NEAR = r"(?:code|pin|otp|passcode|verification|bestatigungscode|best[aä]tigungscode|code de (?:v[ée]rification|confirmation))"
 LINK_WORDS = r"verif|confirm|activat|validate|validat|token|registration|best[aä]tig|aktivier|email[-_]?check"
@@ -91,6 +91,7 @@ def ready(home, cfg):
         box.logout()
         return ""
     except Exception as ex:
+        log.caught("mailbox ready")
         return "the mailbox could not be opened: " + str(ex).split("\n")[0][:120]
 
 
@@ -116,6 +117,7 @@ def recent(home, cfg, since, limit=12):
             try:
                 at = email.utils.parsedate_to_datetime(msg.get("Date")).timestamp()
             except Exception:
+                log.caught("mailbox recent")
                 at = since
             if at < since - 90:
                 continue
@@ -127,6 +129,7 @@ def recent(home, cfg, since, limit=12):
         try:
             box.logout()
         except Exception:
+            log.caught("mailbox recent")
             pass
 
 
@@ -137,6 +140,7 @@ def wait(home, cfg, host, company, since, seconds=150, read=None):
         try:
             hit = pick((read or recent)(home, cfg, since), host, company)
         except Exception:
+            log.caught("mailbox wait")
             hit = {}
         if hit or time.time() >= end:
             return hit
