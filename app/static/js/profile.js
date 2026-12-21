@@ -141,7 +141,7 @@ async function pAbout(P, M) {
     return out; }
   // what is there now
   const f = P.facts, pr = P.projects;
-  out.push(h("div", { class: "card" }, factsEditor(f, pr), h("div", { class: "flex", style: "margin-top:14px" },
+  out.push(h("div", { class: "card" }, factsEditor(f, pr), h("div", { class: "savebar" },
     button("Save", async () => { await api("profile/facts", "PUT", { value: f }); await api("profile/projects", "PUT", { value: pr }); toast("Saved"); await refresh(); if (S.setup_to_do.length) nextStep(); else render(); }, "primary"))));
   return out;
 }
@@ -157,7 +157,7 @@ async function pWant(P, M) {
     return out; }
   if (!c.goal && M.writer) return out;
   goal.addEventListener("input", () => { c.goal = goal.value; });
-  out.push(h("div", { class: "card" }, criteriaEditor(c), h("div", { class: "flex", style: "margin-top:14px" },
+  out.push(h("div", { class: "card" }, criteriaEditor(c), h("div", { class: "savebar" },
     button("Save", async () => { const r = await api("profile/criteria", "PUT", { value: c }); toast(r.passed_over ? `Saved. ${r.passed_over} postings are passed over by it.` : "Saved"); await refresh(); if (areaOpen("applying") || areaOpen("about")) nextStep(); }, "primary"),
     button("Save and score everything again", async () => { await api("profile/criteria", "PUT", { value: c }); const r = await api("rejudge", "POST", {}); if (S.writer) await api("judge", "POST").catch(() => {}); toast(r.say); go("today"); pollSoon(); }))));
   return out;

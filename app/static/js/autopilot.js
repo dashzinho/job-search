@@ -44,15 +44,23 @@ async function vAutopilot() {
   const section = ([key, name, note]) => {
     const ps = d.postings.filter((p) => p.stage === key);
     if (!ps.length) return null;
-    return [h("h2", {}, name + " · " + ps.length), h("p", { class: "small ink2" }, note), ps.map((p) => h("div", { class: "card", style: "margin-bottom:10px" },
-      h("div", { class: "flex", style: "gap:12px" }, fitBox(p.fit), h("div", { style: "flex:1;min-width:0;cursor:pointer", onclick: () => openPosting(p.id) }, h("div", { style: "font-weight:650" }, p.title), h("div", { class: "t2" }, p.company + (p.found_own_form ? " · found on the employer's own page" : ""))),
-        p.picture ? h("a", { class: "btn sm quiet", href: `/api/file/${p.id}/${encodeURIComponent(p.picture)}`, target: "_blank", rel: "noopener" }, "Picture of the form") : null,
-        key === "go" && p.state === "ready" && !busyNow ? button("Apply for me", () => autoFill(p.id, true), "primary sm") : null,
-        key === "go" && p.state === "ready" && !busyNow ? button("Let me read it first", () => autoFill(p.id), "sm quiet") : null,
-        key === "needs_you" && p.state !== "fit" && !busyNow ? button("Open it for me", () => autoFill(p.id), "sm") : null,
-        key === "documents" ? button("Open", async () => openPosting(p.id), "sm") : null),
-      key !== "go" ? h("p", { class: "small ink2", style: "margin:8px 0 0" }, p.word) : null,
-      p.questions.length ? h("div", { style: "margin-top:10px" }, p.questions.map((q) => apQuestion(p, q, render))) : null))];
+    const many = key === "documents" && ps.length > 5 && !ui.allDocs, shown = many ? ps.slice(0, 5) : ps;
+    const acts = (p) => [p.picture ? h("a", { class: "btn sm quiet", href: `/api/file/${p.id}/${encodeURIComponent(p.picture)}`, target: "_blank", rel: "noopener" }, "Picture of the form") : null,
+      key === "go" && p.state === "ready" && !busyNow ? button("Apply for me", () => autoFill(p.id, true), "primary sm") : null,
+      key === "go" && p.state === "ready" && !busyNow ? button("Let me read it first", () => autoFill(p.id), "sm quiet") : null,
+      key === "needs_you" && p.state !== "fit" && !busyNow ? button("Open it for me", () => autoFill(p.id), "sm") : null,
+      key === "documents" && S.writer ? writeBtn(p) : null].filter(Boolean);
+    const one = (p) => h("div", { class: "item" }, h("div", { class: "row", onclick: () => openPosting(p.id) }, avatar(p.company),
+        h("div", { class: "who" }, h("div", { class: "t1" }, p.title), h("div", { class: "t2" }, p.company + (p.found_own_form ? " · found on the employer's own page" : ""))),
+        h("div", { class: "why c3" }, key === "documents" ? "" : p.word || ""), h("div", { class: "tags c3" }),
+        h("div", { class: "c4 flex", style: "gap:6px;flex-wrap:nowrap", onclick: (e) => e.stopPropagation() }, ...acts(p)), fitBox(p.fit)),
+      p.questions.length ? h("div", { class: "qs" }, p.questions.map((q) => apQuestion(p, q, render))) : null);
+    const todo = key === "documents" && S.writer ? ps.filter((p) => !(S.writing || {})[p.id]) : [];
+    return [h("div", { class: "flex", style: "margin-top:26px" }, h("h2", { style: "margin:0" }, name + " · " + ps.length), h("div", { class: "spacer" }),
+        todo.length > 1 ? button(`Write all ${todo.length}`, async () => { if (!confirm(`Write a CV and a letter for all ${todo.length}? Each takes a minute or two; they are written one after the other.`)) return; for (const p of todo) await api(`postings/${p.id}/write`, "POST").catch((e) => toast(e.message)); toast("Writing them, one after the other."); await render(); pollSoon(); }, "sm") : null),
+      h("p", { class: "small ink2", style: "margin:4px 0 10px" }, key === "documents" ? "Write them here; once written, Prepare reads their forms." : note),
+      h("div", { class: "list" }, shown.map(one)),
+      many ? h("button", { class: "btn quiet sm", style: "margin-top:8px", onclick: () => { ui.allDocs = true; render(); } }, `Show all ${ps.length}`) : null];
   };
   const al = d.alone || {}, set = (what, value, word) => async () => { await api("autopilot/alone", "POST", { what, value }); toast(word); render(); };
   const sw = (on, label, note, flip) => h("div", { class: "flex", style: "gap:12px;align-items:flex-start;flex-wrap:nowrap;margin:14px 0" }, button(on ? "On" : "Off", flip, on ? "primary sm" : "sm"), h("div", { style: "flex:1;min-width:0" }, h("b", {}, label), h("div", { class: "small ink2" }, note)));
@@ -75,7 +83,7 @@ async function vAutopilot() {
       (al.mail || {}).host ? button("Forget it", async () => { const r = await api("autopilot/mail", "POST", { host: "" }); toast(r.say); render(); }, "sm quiet") : null),
     h("p", { class: "small ink2", style: "margin:12px 0 0" }, "A check that asks who is there (a CAPTCHA) is always yours: the app stops there and tells you."));
   return [h("h1", {}, "Autopilot"), h("p", { class: "ink2" }, "Your applications, filled in from your profile and sent for you where an employer's own form allows it."),
-    h("div", { class: "tiles" }, tile(c.go, "ready to go", "good"), tile(c.questions, "wait for an answer", "warn"), tile(c.needs_you, "need you", "warn"), tile(c.by_hand, "yours to apply to")), head, how,
+    head, how,
     ...(d.postings.length ? AP_STAGES.map(section).flat(3).filter(Boolean) : [h("div", { class: "empty" }, "No open posting yet. Find jobs first.")]),
     h("details", { style: "margin-top:18px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "How it behaves on an employer's site"),
       h("ul", { class: "small ink2" }, ["It is an ordinary browser with nothing disguised, typing at a person's pace.", "It fills only what a person can see. A field hidden from people is a trap for programs and is left alone.",

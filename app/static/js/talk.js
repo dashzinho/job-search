@@ -102,14 +102,14 @@ function buildDock() {
     h("div", { class: "say" }, h("button", { class: "clip", title: "Add a file: your CV, letters, notes (PDF, Word, text)", "aria-label": "Add a file", onclick: () => pick.click() }, "+"), pick, chat.input, h("button", { class: "send", "aria-label": "Send", onclick: () => chat.send() }, "↑")),
     h("div", { class: "dockfoot" }, "Everything stays on this computer."),
     h("div", { class: "dropnote" }, "Drop your files here"));
-  $("dockfab").onclick = () => dockOpen(true);
-  $("dockfab").replaceChildren(icon("spark"));
+  $("dockfab").onclick = () => dockOpen(!document.body.classList.contains("dock-open"));
+  $("dockfab").replaceChildren(icon("spark"), h("span", { class: "lbl" }, "Ask the assistant"));
   chat.el = el;
 }
 chat.sync = () => {                       // after every look at the app: is there a conversation to show, and is it up to date
   document.body.classList.toggle("has-dock", !!S.writer);
   if (!S.writer) return;
-  if (!chat.el) { buildDock(); const saved = localStorage.getItem("jobs-dock"); document.body.classList.toggle("dock-open", saved === null ? innerWidth >= 1100 : saved === "1" && innerWidth >= 1100); }
+  if (!chat.el) { buildDock(); const saved = localStorage.getItem("jobs-dock"); document.body.classList.toggle("dock-open", (saved === null ? S.setup_to_do.length > 0 : saved === "1") && innerWidth >= 1100); }
   for (const [k, name] of [["search", "The search"], ["judging", "The scoring"]]) {             // work that just ended says how it went, in the conversation
     const w = S[k] || {}, was = chat["was-" + k];
     chat["was-" + k] = !!w.running;

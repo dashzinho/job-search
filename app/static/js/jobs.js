@@ -18,15 +18,19 @@ async function vShortlist() {
     const rows = here.size ? d.postings.filter((p) => here.has(placeOf[p.id] || NOWHERE)) : d.postings;
     count.textContent = here.size ? `${rows.length} of ${d.total} open` : `${d.total} open`;
     const chip = (label, off, on) => h("button", { class: "pick" + (on === false ? "" : " on"), onclick: off }, label, on === false ? null : h("span", { "aria-hidden": "true" }, "✕"));
-    chosen.replaceChildren(...[...ui.places.filter((x) => x !== NOWHERE).map((x) => chip(x.split(",")[0], () => { ui.places = ui.places.filter((y) => y !== x); map.pick(ui.places); show(); })),
-      lost ? chip(`No place · ${lost}`, () => { ui.places = here.has(NOWHERE) ? ui.places.filter((y) => y !== NOWHERE) : [...ui.places, NOWHERE]; show(); }, here.has(NOWHERE)) : null,
-      here.size ? h("button", { class: "btn quiet sm", onclick: () => { ui.places = []; map.pick([]); show(); } }, "Everywhere") : m.points.length ? h("span", { class: "small muted" }, "Click a town to see its jobs; click several to combine them.") : null,
+    const flip = (x) => { ui.places = here.has(x) ? ui.places.filter((y) => y !== x) : [...ui.places, x]; map.pick(ui.places); show(); };
+    const towns = [...m.points].sort((a, b) => b.postings.length - a.postings.length);
+    chosen.replaceChildren(...[h("button", { class: "pick" + (here.size ? "" : " on"), onclick: () => { ui.places = []; map.pick([]); show(); } }, `Everywhere · ${d.total}`),
+      ...towns.map((pt) => h("button", { class: "pick" + (here.has(pt.place) ? " on" : ""), onclick: () => flip(pt.place) }, `${pt.place.split(",")[0]} · ${pt.postings.length}`)),
+      lost ? h("button", { class: "pick" + (here.has(NOWHERE) ? " on" : ""), onclick: () => flip(NOWHERE) }, `No place · ${lost}`) : null,
+      m.points.length ? h("button", { class: "btn quiet sm", onclick: () => { ui.map = !ui.map; mapBox.hidden = !ui.map; mapBox.hidden || map.pick(ui.places); show(); } }, ui.map ? "Hide the map" : "Show the map") : null,
       m.looking ? h("span", { class: "small muted" }, "Still placing some jobs on the map…") : null].filter(Boolean));
-    list.replaceChildren(...(rows.length ? rows.map((p) => row(p)) : [none()])); };
+    list.replaceChildren(...(rows.length ? rows.map((p) => row(p, rowAction(p))) : [none()])); };
   const map = tileMap(m.points, (places) => { ui.places = [...places, ...(ui.places.includes(NOWHERE) ? [NOWHERE] : [])]; show(); }, m.outlines);
+  const mapBox = h("div", { hidden: !ui.map, style: "margin-bottom:12px" }, map.el);
   map.pick(ui.places); show();
   if (m.looking) setTimeout(() => { if (view === "shortlist" && !typing() && !$("panel").classList.contains("on")) render(); }, 6000);
-  return [head, m.points.length ? map.el : null, chosen, list];
+  return [head, chosen, m.points.length ? mapBox : null, list];
 }
 
 // a small map of its own, drawn here: the outline of each country the jobs are in, a bubble for each town. No map

@@ -64,6 +64,8 @@ const spin = (text) => h("span", { class: "small ink2" }, h("span", { class: "sp
 const busy = (btn, fn) => async () => { btn.disabled = true; try { await fn(); } catch (e) { toast(e.message); } btn.disabled = false; };
 function button(label, fn, cls) { const b = h("button", { class: "btn " + (cls || "") }, label); b.addEventListener("click", busy(b, fn)); return b; }
 
+const grow = (t) => { t.style.height = "auto"; t.style.height = Math.min(420, t.scrollHeight + 2) + "px"; };
+document.addEventListener("input", (e) => { if (e.target.tagName === "TEXTAREA" && $("main").contains(e.target)) grow(e.target); });
 // ============================================================== state of the page
 let S = null;                                   // /api/summary
 let view = location.hash.slice(1).split("/")[0] || "today";
@@ -88,6 +90,7 @@ async function render() {
     await refresh();
     const body = await (DRAW[view] || vToday)();
     $("main").replaceChildren(...[assistant(), body].flat().filter(Boolean));
+    requestAnimationFrame(() => $("main").querySelectorAll("textarea").forEach(grow));
     chat.sync();
   } catch (e) {
     $("main").replaceChildren(e.nokey ? h("div", { class: "card", style: "margin-top:40px" }, h("h2", {}, "Open the app from its start"),
