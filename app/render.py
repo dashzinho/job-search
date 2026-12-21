@@ -14,7 +14,7 @@ How they look is the person's `layout` (profile layout.json), every part optiona
 
 Needs reportlab (jobs.py runs this with a Python that has it). It only draws: what may be said is decided, and checked
 against the person's facts, in core.py."""
-import json, re, sys
+import json, os, re, sys
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -39,15 +39,72 @@ DESIGNS = {
     "compact": {"font": "sans", "name": "left", "section": "colour", "roles": "plain"},
 }
 FONTS = {"sans": ("Helvetica", "Helvetica-Bold", "Helvetica-Oblique"), "serif": ("Times-Roman", "Times-Bold", "Times-Italic")}
+# The fonts above are built into every PDF reader but only know Western European letters: a Ł, a č, an ő, Greek or
+# Cyrillic would be printed as a black square. When a text needs more, a font of the computer that has those letters
+# is put into the PDF instead: (regular, bold, italic), the first family found.
+WIDE = {"sans": [("arial.ttf", "arialbd.ttf", "ariali.ttf"), ("Arial.ttf", "Arial Bold.ttf", "Arial Italic.ttf"),
+                 ("LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf"), ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf")],
+        "serif": [("times.ttf", "timesbd.ttf", "timesi.ttf"), ("Times New Roman.ttf", "Times New Roman Bold.ttf", "Times New Roman Italic.ttf"),
+                  ("LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf", "LiberationSerif-Italic.ttf"), ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf")]}
+FONT_DIRS = [os.path.join(os.environ.get("WINDIR") or r"C:\Windows", "Fonts"), os.path.expanduser(r"~\AppData\Local\Microsoft\Windows\Fonts"),
+             "/System/Library/Fonts/Supplemental", "/Library/Fonts", os.path.expanduser("~/Library/Fonts"), "/usr/share/fonts", "/usr/local/share/fonts", os.path.expanduser("~/.fonts")]
+_wide = {}
+
+
+def western(text):
+    try:
+        str(text).encode("cp1252")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def wide(kind):
+    """a font family of this computer that has more than Western European letters, put into the PDF: (regular, bold, italic, the letters it has) or None"""
+    if kind in _wide:
+        return _wide[kind]
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    found = {}
+    for top in FONT_DIRS:
+        if os.path.isdir(top):
+            for root, _, names in os.walk(top):
+                for n in names:
+                    found.setdefault(n.lower(), os.path.join(root, n))
+    _wide[kind] = None
+    for i, family in enumerate(WIDE[kind]):
+        if all(f.lower() in found for f in family):
+            try:
+                names = [f"Wide-{kind}-{i}-{j}" for j in range(3)]
+                fonts = [TTFont(n, found[f.lower()]) for n, f in zip(names, family)]
+                for f in fonts:
+                    pdfmetrics.registerFont(f)
+                pdfmetrics.registerFontFamily(names[0], normal=names[0], bold=names[1], italic=names[2], boldItalic=names[1])
+                _wide[kind] = (*names, set(fonts[0].face.charToGlyph))
+                break
+            except Exception:
+                continue
+    return _wide[kind]
+
+
+MISSING = set()        # letters asked for in this run that no font here could print
 
 
 class Look:
     """the layout made concrete: fonts, colours, which sections"""
 
-    def __init__(self, layout):
+    def __init__(self, layout, text=""):
         layout = layout if isinstance(layout, dict) else {}
         self.design = DESIGNS.get(layout.get("design")) or DESIGNS["timeline"]
         self.font, self.bold, self.italic = FONTS[self.design["font"]]
+        self.missing = ""                                # letters of the text that no font here can print
+        if not western(text):
+            w = wide(self.design["font"])
+            if w:
+                self.font, self.bold, self.italic = w[:3]
+                self.missing = "".join(sorted({ch for ch in text if ord(ch) > 0x7f and ord(ch) not in w[3] and not ch.isspace()}))[:40]
+            else:
+                self.missing = "".join(sorted({ch for ch in text if not western(ch)}))[:40]
         accent = layout.get("accent") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(layout.get("accent") or "")) else "#005599"
         self.accent_hex = accent
         self.accent = colors.HexColor(accent)
@@ -130,12 +187,13 @@ class TimelineRoles(Flowable):
 
 
 def link(url, look):
+    url = re.sub(r"^https?://", "", str(url).strip()).rstrip("/")
     return f'<a href="https://{escape(url)}" color="{look.accent_hex}">{escape(url)}</a>'
 
 
 def header(d, look):
     st = look.st
-    bits = [escape(d[k]) for k in ("location", "phone", "email") if d.get(k)] + [link(d["linkedin"], look)] * bool(d.get("linkedin"))
+    bits = [escape(d[k]) for k in ("location", "phone", "email") if d.get(k)] + [link(d[k], look) for k in ("linkedin", "github") if d.get(k)]
     return [Paragraph(escape(d.get("name") or ""), st["Header"]), Paragraph(" | ".join(bits), st["Contact"]), Spacer(1, S_AFTER_HEADER),
             HRFlowable(width="100%", thickness=1, color=look.accent), Spacer(1, S_AFTER_HR)]
 
@@ -170,16 +228,27 @@ def roles(rs, look):
     return out
 
 
-def build(out, elements):
-    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=L_MARGIN, rightMargin=R_MARGIN, topMargin=24, bottomMargin=18)
+def build(out, elements, title="", author=""):
+    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=L_MARGIN, rightMargin=R_MARGIN, topMargin=24, bottomMargin=18,
+                            title=title or "Document", author=author or "", subject=title or "", creator="")       # what a reader shows in its title bar, and a hiring system in its list
     doc.build(elements)
     return doc.page
 
 
+def words(x):
+    """every word of a document's data, to see which letters it needs"""
+    if isinstance(x, dict):
+        return " ".join(words(v) for v in x.values())
+    if isinstance(x, (list, tuple)):
+        return " ".join(words(v) for v in x)
+    return "" if x is None else str(x)
+
+
 def cv(d, out, layout=None):
-    look = Look(layout)
-    st = look.st
     own = WORDS.get(d.get("language") or "", {})
+    look = Look(layout, words(d) + words(own))
+    st = look.st
+    MISSING.update(look.missing)
     for s in SECTIONS:
         if s not in look.given and own.get(s):
             look.titles[s] = own[s]
@@ -200,9 +269,11 @@ def cv(d, out, layout=None):
                 e += roles(x["roles"], look) + [Spacer(1, S_BETWEEN_SECTIONS)]
         elif s == "education" and d.get("education"):
             e += section(look.titles[s], look) + roles(d["education"], look) + [Spacer(1, S_BETWEEN_SECTIONS)]
-        elif s == "skills" and d.get("skills"):
+        elif s == "skills" and any(d.get("skills", {}).values()):
             e += section(look.titles[s], look)
             for k, v in d["skills"].items():
+                if not v:
+                    continue
                 e += [Paragraph(f"<b>{escape(own.get(k, k))}:</b> {escape(', '.join(v))}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
             e += [Spacer(1, S_BETWEEN_SECTIONS - S_BETWEEN_ITEMS)]
         elif s == "interests" and d.get("interests"):
@@ -211,12 +282,13 @@ def cv(d, out, layout=None):
                 said = str(v).strip().lower().startswith(str(k).strip().lower())        # "Hiking: Hiking in the Alps" says it twice
                 e += [Paragraph(escape(v) if said else f"<b>{escape(k)}:</b> {escape(v)}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
             e += [Spacer(1, S_BETWEEN_SECTIONS - S_BETWEEN_ITEMS)]
-    return build(out, e)
+    return build(out, e, f"{d.get('name') or ''} - CV".strip(" -"), d.get("name") or "")
 
 
 def letter(d, out, layout=None):
-    look = Look(layout)
+    look = Look(layout, words(d))
     st = look.st
+    MISSING.update(look.missing)
     e = header(d, look) + [Spacer(1, 14)]
     for line in d.get("to", []):
         e.append(Paragraph(escape(line), st["LetterPlain"]))
@@ -228,7 +300,7 @@ def letter(d, out, layout=None):
     e.append(Paragraph(escape(d["greeting"]), st["Letter"]))
     e += [Paragraph(escape(p), st["Letter"]) for p in d["paragraphs"]]
     e += [Spacer(1, 4), Paragraph(escape(d["closing"]), st["LetterPlain"]), Spacer(1, 22), Paragraph(escape(d.get("name") or ""), st["LetterPlain"])]
-    return build(out, e)
+    return build(out, e, " - ".join(x for x in (d.get("name"), d.get("subject")) if x), d.get("name") or "")
 
 
 if __name__ == "__main__":
@@ -238,4 +310,6 @@ if __name__ == "__main__":
         res["cv_pages"] = cv(job["cv"], job["cv_out"], job.get("layout"))
     if job.get("letter"):
         res["letter_pages"] = letter(job["letter"], job["letter_out"], job.get("layout"))
+    if MISSING:
+        res["missing"] = "".join(sorted(MISSING))
     print(json.dumps(res))

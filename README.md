@@ -70,8 +70,20 @@ without documents yet, and "Find new jobs". Or just say it in the box at the top
 rest: each posting gets 0 to 10 on each of your dimensions, the fit is the weighted average out of 100, and an
 exclusion of yours passes a posting over whatever its scores. "Write CV and letter" takes a minute or two.
 
-Applying is yours: open the posting, send the two PDFs, press "I applied". An agent with a browser tool can fill in
-the form for you and stop before the last button.
+Applying is yours: open the posting, send the two PDFs, press "I applied". Or press "Fill in the form for me": for
+an employer's own form that needs no account, a browser window opens with everything filled in from your profile
+(your details, your answers, the two PDFs), and you read it and press the last button yourself. A question it cannot
+answer from what you gave is asked once and remembered. It needs one more package (`python -m pip install playwright`)
+and uses the Chrome or Edge you already have. It is an ordinary browser that fills only what a person can see, a few
+forms a day; it never tries to get past a "prove you are human" check or a sign-in (those are yours), and it never
+touches LinkedIn or a job board's own apply button. For the rest, an agent with a browser tool can fill in the form
+for you and stop before the last button.
+
+The Autopilot page shows where every open posting stands on the way out. "Prepare everything" looks for the
+employer's own form when a posting came from a job board, reads each form without typing anything, gathers what the
+forms ask, and drafts the written answers ("Why do you want to work here?") from your facts, checked against them
+like a letter. What only you can answer (a permit, a language level) is asked once and used on every later form.
+"Apply now" then goes through everything that is ready in one sitting.
 
 Where it looks is yours too. Ask it to "find places to look" (in the conversation, or under Sources) and it names
 the job boards of your country and field and the employers that hire people like you, tries each one, and keeps

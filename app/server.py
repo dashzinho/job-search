@@ -101,6 +101,37 @@ def set_state(pid, state, **more):
     return brief(e)
 
 
+AUTO = {"running": "", "step": "", "last": None}        # what the autopilot is doing now (a posting id, "prepare", "session"), and how the last thing ended
+
+
+def run_auto(what, fn):
+    """one long thing at a time, in the background: a form filled, the forms looked at, a sitting"""
+    if AUTO["running"]:
+        raise Bad("the autopilot is busy: one thing at a time", 409)
+    AUTO.update({"running": what, "step": "", "last": None})
+
+    def work():
+        try:
+            r = fn(lambda **k: AUTO.update({"step": k.get("step") or AUTO["step"]}))
+        except Exception as ex:
+            r = {"ok": False, "error": str(ex)[:400]}
+        AUTO.update({"running": "", "step": "", "last": {"what": what, **(r or {})}})
+    threading.Thread(target=work, daemon=True).start()
+    return {"started": True}
+
+
+def autopilot(seg, body):
+    from . import autopilot as P, essays
+    act = seg[1] if len(seg) > 1 else ""
+    if act == "prepare":
+        return run_auto("prepare", lambda note: P.prepare(int(body.get("limit") or 8), note=note, lock=LOCK))
+    if act == "session":
+        return run_auto("session", lambda note: P.session(int(body.get("limit") or 6), note=note))
+    if act == "signin":
+        return run_auto("signin", lambda note: P.signin(str(body.get("at") or "")))
+    raise Bad("no such thing", 404)
+
+
 def run_search(body):
     if C.PROGRESS["running"]:
         raise Bad("a search is already running", 409)
@@ -207,6 +238,11 @@ def api(method, path, q, body):
             return dict(C.PROGRESS)
         if a == "status":
             return C.cmd_status(NS())
+        if a == "auto":
+            return dict(AUTO)
+        if a == "autopilot":
+            from . import autopilot as P
+            return {**P.board(), "run": dict(AUTO), "writer": W.agent()[0]}
         raise Bad("no such thing", 404)
     if a == "interview" and method == "POST":     # setting up by talking (the model call is slow: not under the lock)
         if len(seg) == 2 and seg[1] == "files":
@@ -216,6 +252,16 @@ def api(method, path, q, body):
         return I.turn(body.get("text"), LOCK)
     if a == "ask" and method == "POST":           # a sentence from the person -> actions (the model call is slow: not under the lock)
         return F.ask(body.get("text"), LOCK, run_search)
+    if a == "postings" and len(seg) == 3 and seg[2] == "auto" and method == "POST":      # minutes long: not under the lock
+        from . import autopilot as P
+        pid = C.find(seg[1])[1]["id"]
+        return run_auto(pid, lambda note: P.one(pid, dry=bool(body.get("dry")), show=True, wait=True))
+    if a == "postings" and len(seg) == 3 and seg[2] == "draft" and method == "POST":
+        from . import essays
+        pid = C.find(seg[1])[1]["id"]
+        return run_auto("draft " + pid, lambda note: essays.draft(pid, LOCK, note=note))
+    if a == "autopilot" and method == "POST":
+        return autopilot(seg, body)
     with LOCK:
         if a == "postings" and len(seg) == 1 and method == "POST":
             if not (body.get("title") and body.get("company")):
@@ -249,6 +295,24 @@ def api(method, path, q, body):
             if act == "stage":        # where an application stands, or something that happened on it
                 C.cmd_stage(NS(id=pid, stage=body.get("stage") or "", event=body.get("event") or "", note=body.get("note") or "", when=body.get("when") or "", outcome=body.get("outcome") or ""))
                 return brief(C.find(pid)[1])
+            if act == "answer":       # their answer to a question of this posting's form: for this posting, or (a fact about them) for every form
+                q = " ".join(str(body.get("question") or "").split())[:300]
+                if not q:
+                    raise Bad("which question?")
+                if body.get("everywhere"):
+                    from . import autofill
+                    C.cmd_answers(NS(what="set-question", key=q, value=[str(body.get("value") or "")], posting=""))
+                    std = autofill.standard(q)              # the same thing asked in other words on the next form is answered too
+                    if std and std in C.answers_now() and not str(C.answers_now().get(std) or "").strip():
+                        C.cmd_answers(NS(what="set", key=std, value=[str(body.get("value") or "")], posting=""))
+                else:
+                    C.cmd_answers(NS(what="set-question", key=q, value=[str(body.get("value") or "")], posting=pid))
+                rows, e = C.find(pid)
+                from . import autopilot as P
+                if e["state"] == "needs_him" and e.get("form_questions") and not P.still_open(e):      # nothing of its form waits for them any more
+                    e.update({"state": "ready", "needs": ""})
+                    C.save_ledger(rows)
+                return brief(e)
             if act == "needs":
                 return C.cmd_needs_him(NS(id=pid, why=body.get("why") or "needs you", at=body.get("at") or ""))
             if act == "note":
@@ -291,8 +355,8 @@ def api(method, path, q, body):
             return profile_put(seg[1], body)
         if a == "answers" and method == "POST":
             if body.get("question"):
-                return C.cmd_answers(NS(what="set-question", key=body["question"], value=[str(body.get("value") or "")]))
-            return C.cmd_answers(NS(what="set", key=body.get("key"), value=[str(body.get("value") or "")]))
+                return C.cmd_answers(NS(what="set-question", key=body["question"], value=[str(body.get("value") or "")], posting=""))
+            return C.cmd_answers(NS(what="set", key=body.get("key"), value=[str(body.get("value") or "")], posting=""))
         if a == "sources" and len(seg) == 2 and seg[1] == "suggest" and method == "POST":     # boards and employers that fit them, each one tried
             return SRC.start(LOCK)
         if a == "sites" and method == "POST" and len(seg) == 1:

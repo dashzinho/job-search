@@ -390,13 +390,11 @@ def check_cv(cv, f, e=None):
             problems.append(f"skills {k}: not his: {', '.join(map(str, extra))}")
         if k == "Languages" and set(want) != set(have):
             problems.append("skills Languages: all of his languages stay, as he states them")
-        out["skills"][k] = [s for s in want if s in have]
+        if [s for s in want if s in have]:              # a group with nothing in it is not printed as a bare "Tools:"
+            out["skills"][k] = [s for s in want if s in have]
     keep = cv.get("interests")
     its = f.get("interests") or {}
-    if keep is not None:
-        for k in keep:
-            if k not in its:
-                problems.append(f"interests {k!r}: not one of his ({', '.join(its)})")
+    # an interest asked for that his CV facts do not hold (one he only told for letters) is left out, not refused: nothing untrue can be printed
     out["interests"] = {k: its[k] for k in (keep if keep is not None else its) if k in its}
     return out, problems
 
@@ -1027,6 +1025,14 @@ def cmd_tailor(a):
         pages = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception:
         raise Refused("the PDFs could not be drawn: " + (r.stderr or r.stdout)[-300:])
+    missing = pages.pop("missing", "")
+    if missing:                                         # better no PDF than one with black squares in a name
+        for p in (cv_out, letter_out):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        raise Refused(f"these letters cannot be printed with the fonts on this computer: {' '.join(missing)}. Install a font that has them (Arial, Liberation Sans or DejaVu Sans), or write them differently in the facts.")
     over = [k for k, v in pages.items() if v > 1]
     if over:
         return {"ok": False, "id": e["id"], "refused": [f"{k.split('_')[0]}: {pages[k]} pages (one page each: cut bullets or sentences)" for k in over], "next": "shorten and run tailor again"}
@@ -1209,7 +1215,8 @@ def cmd_apply(a):
             "him": {"first_name": " ".join(name[:-1]) or (name[0] if name else ""), "last_name": name[-1] if name else "", "email": f.get("email"), "phone": f.get("phone"),
                     "city": f.get("location"), "linkedin": f.get("linkedin"), "github": f.get("github")},
             "answers": {k: v for k, v in rj(ANSWERS, {}).items() if not k.startswith("_") and str(v).strip()},
-            "form_answers": {q: v for q, v in (rj(ANSWERS, {}).get("_questions") or {}).items() if str(v).strip()},
+            "form_answers": {**{q: v for q, v in (rj(ANSWERS, {}).get("_questions") or {}).items() if str(v).strip()}, **{q: v for q, v in (e.get("form_answers") or {}).items() if str(v).strip()}},
+            "form_drafts": {q: d.get("text") for q, d in (e.get("form_drafts") or {}).items() if isinstance(d, dict) and d.get("text") and not d.get("problems")} or None,
             "documents": documents() or None,
             "documents_rule": "his own documents (permit, ID, diplomas) for upload fields; read the file NAMES only, never open them to copy an ID number anywhere",
             "account_here": acct or None,
@@ -1584,17 +1591,31 @@ def cmd_status(a):
     return {"counts": c, "answers_missing": missing, "say": say, "rule": r or "none: each application needs your yes"}
 
 
-def cmd_answers(a):
+def answers_now():
+    """their answers, with every standard key this version knows (one added since their file was made is there, empty; it is written only once they answer it)"""
     d = rj(ANSWERS, {})
+    return {**{k: "" for k in rj(os.path.join(DIR, "profile.example", "answers.json"), {}) if not k.startswith("_")}, **d}
+
+
+def cmd_answers(a):
+    d = answers_now()
+    if a.what == "set-question" and getattr(a, "posting", ""):          # an answer written for ONE posting's form (why this company, ...): theirs, kept on that posting
+        rows, e = find(a.posting)
+        q, v = " ".join(str(a.key or "").split())[:300], " ".join(a.value).strip()
+        e.setdefault("form_answers", {})[q] = v[:4000]
+        (e.get("form_drafts") or {}).pop(q, None)
+        save_ledger(rows)
+        return {"id": e["id"], "form_answers": e["form_answers"]}
     if a.what == "set-question":
-        qs = d.setdefault("_questions", {})
-        qs[" ".join(str(a.key or "").split())[:300]] = " ".join(a.value).strip()
-        wj(ANSWERS, d)
+        own = rj(ANSWERS, {})
+        own.setdefault("_questions", {})[" ".join(str(a.key or "").split())[:300]] = " ".join(a.value).strip()
+        wj(ANSWERS, own)
+        d = {**d, **own}
     elif a.what == "set":
-        if a.key not in d or a.key.startswith("_"):
+        if (a.key not in d and not re.fullmatch(r"[a-z]+_level", a.key)) or a.key.startswith("_"):      # german_level, english_level...: only for those a form will ask
             raise Refused(f"no such answer: {a.key} (they are: {', '.join(k for k in d if k != '_')})")
         d[a.key] = " ".join(a.value).strip()
-        wj(ANSWERS, d)
+        wj(ANSWERS, {**rj(ANSWERS, {}), a.key: d[a.key]})
     return {"answers": {k: v for k, v in d.items() if not k.startswith("_")}, "missing": [k for k, v in d.items() if not k.startswith("_") and not str(v).strip()],
             "form_questions": d.get("_questions") or {}}
 
@@ -1669,6 +1690,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("facts"); sub.add_parser("criteria"); sub.add_parser("next"); sub.add_parser("status"); sub.add_parser("page")
     p = sub.add_parser("answers"); p.add_argument("what", nargs="?", default="show"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="*")
+    p.add_argument("--for", dest="posting", default="", help="set-question: an answer for this one posting's form only")
     p = sub.add_parser("add")
     for k in ("--url", "--title", "--company", "--location", "--source", "--text-file"):
         p.add_argument(k, default="")

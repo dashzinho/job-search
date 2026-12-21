@@ -31,13 +31,30 @@ const day = (t) => (t ? new Date(t * 1000).toLocaleDateString(undefined, { day: 
 const fitClass = (f, min) => (f === null || f === undefined ? "" : f >= min + 8 ? "a" : f >= min ? "b" : "c");
 const fitBox = (f, big) => { const none = f === null || f === undefined; return h("div", { class: "ring " + fitClass(f, S.min_fit) + (big ? " big" : ""), style: `--v:${none ? 0 : Math.round(f)}`, title: none ? "Not scored yet" : "Fit " + Math.round(f) + " of 100" }, h("span", {}, none ? "–" : Math.round(f))); };
 const avatar = (name) => { let x = 0; for (const ch of String(name || "?")) x = (x * 31 + ch.charCodeAt(0)) % 360; return h("div", { class: "av", style: `--h:${x}`, "aria-hidden": "true" }, (String(name || "").replace(/[^A-Za-z\u00c0-\u024f0-9]/g, "")[0] || "?").toUpperCase()); };
-const ICONS = { today: "M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10", shortlist: "M5 6h14M5 12h14M5 18h9", pipeline: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z", passed: "M5 5l14 14M19 5 5 19", sources: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18", profile: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c1.2-3.500 4-5 7.5-5s6.3 1.5 7.5 5", spark: "M12 3l1.800 5.2L19 10l-5.2 1.800L12 17l-1.800-5.2L5 10l5.2-1.800z" };
+const ICONS = { autopilot: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM10 8.5v7l6-3.5z", today: "M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10", shortlist: "M5 6h14M5 12h14M5 18h9", pipeline: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z", passed: "M5 5l14 14M19 5 5 19", sources: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18", profile: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c1.2-3.500 4-5 7.5-5s6.3 1.5 7.5 5", spark: "M12 3l1.800 5.2L19 10l-5.2 1.800L12 17l-1.800-5.2L5 10l5.2-1.800z" };
 function icon(name) { const el = document.createElement("span"); el.className = "ic"; el.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ""}"/></svg>`; return el; }
 const STATE = { new: "To score", fit: "A fit", ready: "Documents ready", needs_him: "Needs you", applied: "Applied", skipped: "Passed over", failed: "Failed" };
 const stageChip = (p) => h("span", { class: "chip " + ({ replied: "warn", interview: "blue", offer: "good", closed: p.outcome === "accepted" ? "good" : "" }[p.stage] || "") }, p.stage === "closed" ? "Closed" + (p.outcome ? ": " + p.outcome : "") : ((S.stages.find((s) => s.key === p.stage) || {}).name || "Applied"));
 const lastMove = (p) => { const hst = p.history || []; return (hst[hst.length - 1] || {}).at || p.applied_on || ""; };
 const shortDay = (iso) => { const d = new Date(String(iso).slice(0, 10) + "T12:00:00"); return isNaN(d) ? String(iso || "") : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
 const sentLine = (p) => p.stage === "interview" && p.when ? "Interview " + shortDay(p.when) : p.stage === "closed" ? "closed " + shortDay(lastMove(p)) : "sent " + shortDay(p.applied_on) + (p.waiting_days ? " · " + p.waiting_days + (p.waiting_days === 1 ? " day" : " days") + " without news" : "");
+const AUTO_WORD = { sent: "sent", filled: "filled, not sent", asks: "stopped at a question", needs_him: "needs you", failed: "could not be filled", unsure: "pressed send, no confirmation seen", checked: "looked at" };
+let autoT;
+async function autoFill(id) {
+  try { await api(`postings/${id}/auto`, "POST", {}); } catch (e) { toast(e.message); return; }
+  toast("A browser window opens with the form filled in. Read it, then press the last button yourself.");
+  clearInterval(autoT);
+  autoT = setInterval(async () => {
+    const a = await api("auto").catch(() => null);
+    if (!a || a.running) return;
+    clearInterval(autoT);
+    const r = a.last || {};
+    toast(r.say || r.error || "Done");
+    await refresh(); render();
+    if (view === "autopilot") return;
+    if ($("panel").classList.contains("on") && $("panel").dataset.id === id) openPosting(id, true);
+  }, 3000);
+}
 const stateChip = (s) => h("span", { class: "chip " + ({ applied: "good", ready: "blue", needs_him: "warn", failed: "bad" }[s] || "") }, STATE[s] || s);
 const viaChip = (p) => h("span", { class: "chip " + (p.apply_tier === 0 ? "good" : p.apply_tier === 3 ? "warn" : ""), title: p.apply_via }, String(p.apply_via || "").split(" (")[0].split(",")[0]);
 const spin = (text) => h("span", { class: "small ink2" }, h("span", { class: "spin" }), text);
@@ -48,7 +65,7 @@ function button(label, fn, cls) { const b = h("button", { class: "btn " + (cls |
 let S = null;                                   // /api/summary
 let view = location.hash.slice(1).split("/")[0] || "today";
 const ui = { sort: "fit", q: "", passedQ: "", places: [], tab: location.hash.split("/")[1] || "about", said: null, asking: false };
-const VIEWS = [["today", "Today"], ["shortlist", "Jobs"], ["pipeline", "Applications"], ["sources", "Sources"], ["profile", "Profile"]];
+const VIEWS = [["today", "Today"], ["shortlist", "Jobs"], ["autopilot", "Autopilot"], ["pipeline", "Applications"], ["sources", "Sources"], ["profile", "Profile"]];
 const HOME_OF = { passed: "shortlist", judge: "shortlist" };          // pages that belong under one of the five
 const setupLeft = () => S.setup_to_do.filter((t) => t.area !== "sources" || true);
 const areaOpen = (a) => S.setup_to_do.some((t) => t.area === a);
@@ -62,7 +79,7 @@ function go(v, tab) { view = v; if (tab) ui.tab = tab; location.hash = v === "pr
 window.addEventListener("hashchange", () => { const [v, t] = location.hash.slice(1).split("/"); if (v && (v !== view || (t && t !== ui.tab))) { view = v; if (t) ui.tab = t; render(); } });
 
 async function refresh() { S = await api("summary"); nav(); }
-const DRAW = { today: vToday, shortlist: vShortlist, pipeline: vPipeline, judge: vJudge, passed: vPassed, sources: vSources, profile: vProfile };
+const DRAW = { autopilot: vAutopilot, today: vToday, shortlist: vShortlist, pipeline: vPipeline, judge: vJudge, passed: vPassed, sources: vSources, profile: vProfile };
 async function render() {
   try {
     await refresh();
@@ -247,7 +264,8 @@ async function vToday() {
       !j.running && j.error ? h("div", { class: "small", style: "color:var(--bad);flex-basis:100%" }, j.error) : null)); }
 
   if (ready.length) out.push(h("h2", {}, "Ready to send"), h("p", { class: "small ink2" }, "The CV and the letter are written. Read them, apply, then say so."),
-    h("div", { class: "list" }, ready.map((p) => row(p, h("div", { class: "flex" }, safeUrl((p.apply || {}).url || p.url) ? h("a", { class: "btn sm", href: (p.apply || {}).url || p.url, target: "_blank", rel: "noopener noreferrer" }, "Apply") : null,
+    h("div", { class: "list" }, ready.map((p) => row(p, h("div", { class: "flex" }, safeUrl((p.apply || {}).url || p.url) ? h("a", { class: "btn sm", href: (p.apply || {}).url || p.url, target: "_blank", rel: "noopener noreferrer", onclick: (ev) => ev.stopPropagation() }, "Open their site") : null,
+      h("span", { onclick: (ev) => ev.stopPropagation() }, button("Fill in the form for me", () => autoFill(p.id), "sm primary")),
       button("I applied", async () => { await api(`postings/${p.id}/applied`, "POST", {}); toast("Marked as applied"); render(); }, "sm"))))));
 
   if (fits.length) { const top = fits.slice(0, 5);
@@ -590,7 +608,7 @@ async function pApplying(P) {
   Object.keys(A).filter((k) => !k.startsWith("_")).forEach((k) => rows.append(field(k.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase()), h("input", { type: "text", value: A[k] ?? "", onchange: (e) => set({ key: k, value: e.target.value }).catch((x) => toast(x.message)) }))));
   Object.entries(A._questions || {}).forEach(([q, v]) => rows.append(field(q, h("input", { type: "text", value: v ?? "", placeholder: "A form asked this", onchange: (e) => set({ question: q, value: e.target.value }) }))));
   const rule = S.rule ? h("div", { class: "block" }, `A standing rule holds: up to ${S.rule.a_day} applications a day until ${S.rule.until} may be sent without asking (${S.rule.left_today} left today). `, button("Stop it", async () => { await api("rule/stop", "POST"); toast("Stopped"); render(); }, "danger sm"))
-    : h("p", { class: "ink2" }, "Every application waits for your yes. Nothing in this app can send one: you apply yourself from the posting, or your agent fills in the form in your browser and stops before the last button.");
+    : h("p", { class: "ink2" }, "Every application waits for your yes. \"Fill in the form for me\" on a posting opens the employer's form in a window of its own with everything filled in from your profile; you read it and press the last button yourself. A question it cannot answer from what you gave is asked here, once.");
   return [h("h1", {}, "Applying"), h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, "What application forms ask"), h("p", { class: "small ink2" }, "Asked once, used on every form. Leave nothing to be guessed."), rows.children.length ? rows : h("p", { class: "muted" }, "Nothing here yet."),
       areaOpen("applying") || areaOpen("sources") ? h("div", { style: "margin-top:10px" }, h("button", { class: "btn primary", onclick: async () => { await refresh(); nextStep(); } }, "Done")) : null),
     h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, "Who sends"), rule),
@@ -602,6 +620,61 @@ async function pApplying(P) {
 // ============================================================== one posting
 let writeT;
 const closePanel = () => { $("panel").classList.remove("on"); $("shade").classList.remove("on"); $("panel").dataset.id = ""; };
+// ============================================================== autopilot: applications filled and sent for you
+let apT, apWas = "";
+const AP_STAGES = [["go", "Ready to go", "Their form can be filled and sent.", "good"], ["questions", "Waiting for an answer", "The form asks something only you can answer. Answered once, it is used on every later form.", "warn"],
+  ["needs_you", "Needs you", "A step that is yours: a human check, a sign-in, a code from your mail.", "warn"], ["to_check", "Not looked at yet", "Prepare reads these forms.", ""],
+  ["documents", "Need a CV and a letter", "Write them from the posting (open it), then prepare.", ""], ["by_hand", "Yours to apply to", "A job board or a site that wants an account first: a program must not apply there.", ""]];
+function apQuestion(p, q, after) {
+  const say = async (value, everywhere) => { await api(`postings/${p.id}/answer`, "POST", { question: q.question, value, everywhere }); toast("Saved"); after(); };
+  if (q.theirs) return h("div", { class: "field" }, h("label", {}, q.question), h("div", { class: "small ink2" }, "Only you may type this, on the site itself."));
+  if (q.kind === "write") {
+    const box = h("textarea", { rows: 5, placeholder: "Your answer, in your words", value: q.draft || "" });
+    return h("div", { class: "field" }, h("label", {}, q.question), h("div", {}, box,
+      (q.problems || []).length ? h("div", { class: "hint", style: "color:var(--bad)" }, "The draft " + q.problems.join("; ") + ". Correct it before you use it.") : q.draft ? h("div", { class: "hint" }, "Drafted from your facts and checked against them. Read it; it is sent only once you accept it.") : null,
+      h("div", { class: "flex", style: "margin-top:8px" }, button(q.draft ? "Use this answer" : "Save my answer", () => { if (!box.value.trim()) throw new Error("Nothing written yet"); return say(box.value.trim(), false); }, "primary sm"),
+        S.writer ? button(q.draft ? "Draft again" : "Draft it from my facts", async () => { await api(`postings/${p.id}/draft`, "POST", {}); apWas = "draft"; render(); }, "sm") : null)));
+  }
+  const inp = (q.options || []).length ? h("select", {}, h("option", { value: "" }, "Choose…"), q.options.map((o) => h("option", { value: o }, o))) : h("input", { type: "text", placeholder: "Your answer" });
+  return h("div", { class: "field" }, h("label", {}, q.question), h("div", { class: "flex" }, inp, button("Save", () => { if (!inp.value.trim()) throw new Error("Choose or write an answer"); return say(inp.value.trim(), true); }, "sm")));
+}
+async function vAutopilot() {
+  const d = await api("autopilot"), c = d.counts, run = d.run, busyNow = !!run.running;
+  clearTimeout(apT);
+  if (busyNow) { apWas = run.running; apT = setTimeout(() => { if (view === "autopilot") render(); }, 2500); }
+  else if (apWas) { apWas = ""; const r = run.last || {}; if (r.say || r.error) toast(r.say || r.error); }
+  const tile = (n, label, cls) => h("div", { class: "tile " + (n ? cls || "" : ""), style: "cursor:default" }, h("b", {}, n), h("span", {}, label));
+  const start = (what, body, word) => async () => { await api("autopilot/" + what, "POST", body || {}); toast(word); render(); };
+  const canGo = d.postings.filter((p) => p.stage === "go" && p.state === "ready").length;
+  const who = d.rule ? `A standing rule holds: up to ${d.rule.a_day} a day are sent without asking, until ${d.rule.until} (${d.rule.left_today} left today).`
+    : "Each form opens in a window, filled in. You read it and press the last button; nothing is sent without you." + (S.hosted ? " Tell your assistant aloud to send them for you, and they go by themselves." : "");
+  const head = h("div", { class: "card" }, h("div", { class: "flex", style: "gap:12px;flex-wrap:wrap" },
+      busyNow ? spin(({ prepare: "Preparing", session: "Applying", signin: "A window is open for you to sign in" }[run.running] || (String(run.running).startsWith("draft") ? "Drafting answers" : "Filling a form")) + (run.step ? ": " + run.step : "") + "…") : [
+        button("Prepare everything", start("prepare", {}, "Looking for the employers' own forms, reading them, drafting answers. A few minutes."), canGo ? "" : "primary"),
+        canGo ? button(`Apply to ${canGo} now`, start("session", {}, d.rule ? "Applying, one after the other." : "A window opens for each form: read it and press send."), "primary") : null],
+      h("div", { class: "spacer" }), h("span", { class: "small ink2" }, `${d.sent_today} sent today · at most ${d.limits.a_day} a day, ${d.limits.per_site_a_day} at one employer`)),
+    h("p", { class: "small ink2", style: "margin:12px 0 0" }, who));
+  const section = ([key, name, note]) => {
+    const ps = d.postings.filter((p) => p.stage === key);
+    if (!ps.length) return null;
+    return [h("h2", {}, name + " · " + ps.length), h("p", { class: "small ink2" }, note), ps.map((p) => h("div", { class: "card", style: "margin-bottom:10px" },
+      h("div", { class: "flex", style: "gap:12px" }, fitBox(p.fit), h("div", { style: "flex:1;min-width:0;cursor:pointer", onclick: () => openPosting(p.id) }, h("div", { style: "font-weight:650" }, p.title), h("div", { class: "t2" }, p.company + (p.found_own_form ? " · found on the employer's own page" : ""))),
+        p.picture ? h("a", { class: "btn sm quiet", href: `/api/file/${p.id}/${encodeURIComponent(p.picture)}`, target: "_blank", rel: "noopener" }, "Picture of the form") : null,
+        key === "go" && p.state === "ready" && !busyNow ? button(d.rule ? "Apply" : "Fill it in", () => autoFill(p.id), "sm") : null,
+        key === "needs_you" && p.state !== "fit" && !busyNow ? button("Open it for me", () => autoFill(p.id), "sm") : null,
+        key === "documents" ? button("Open", async () => openPosting(p.id), "sm") : null),
+      key !== "go" ? h("p", { class: "small ink2", style: "margin:8px 0 0" }, p.word) : null,
+      p.questions.length ? h("div", { style: "margin-top:10px" }, p.questions.map((q) => apQuestion(p, q, render))) : null))];
+  };
+  return [h("h1", {}, "Autopilot"), h("p", { class: "ink2" }, "Your applications, filled in from your profile and sent for you where an employer's own form allows it."),
+    h("div", { class: "tiles" }, tile(c.go, "ready to go", "good"), tile(c.questions, "wait for an answer", "warn"), tile(c.needs_you, "need you", "warn"), tile(c.by_hand, "yours to apply to")), head,
+    ...(d.postings.length ? AP_STAGES.map(section).flat(3).filter(Boolean) : [h("div", { class: "empty" }, "No open posting yet. Find jobs first.")]),
+    h("details", { style: "margin-top:18px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "How it behaves on an employer's site"),
+      h("ul", { class: "small ink2" }, ["It is an ordinary browser with nothing disguised, typing at a person's pace.", "It fills only what a person can see. A field hidden from people is a trap for programs and is left alone.",
+        "A check that asks who is there, a sign-in, a code from your mail: it stops and that step is yours.", "Few forms, far apart. Never LinkedIn or a job board's own apply button: your account there matters more than one application.",
+        "Nothing is guessed: what is typed comes from your profile, your answers, or an answer you accepted."].map((t) => h("li", {}, t))))];
+}
+
 async function openPosting(id, again) {
   const panel = $("panel"), scroll = again && panel.querySelector(".body") ? panel.querySelector(".body").scrollTop : 0;
   let p;
@@ -622,6 +695,7 @@ async function openPosting(id, again) {
   panel.dataset.id = p.id;
   const facts = h("dl", { class: "kv" }, h("dt", {}, "Status"), h("dd", {}, p.state === "applied" ? stageChip(p) : stateChip(p.state)), h("dt", {}, "How to apply"), h("dd", {}, viaChip(p)),
     p.why ? [h("dt", {}, "Why"), h("dd", {}, p.why)] : null, p.needs ? [h("dt", {}, "Needs you"), h("dd", {}, p.needs)] : null,
+    p.auto ? [h("dt", {}, "The form"), h("dd", {}, AUTO_WORD[p.auto.result] || p.auto.result, p.auto.why ? " · " + p.auto.why : "", (p.auto.questions || []).length ? " · asks: " + p.auto.questions.join("; ") : "", " (" + p.auto.at + ")")] : null,
     p.applied_on ? [h("dt", {}, "Applied"), h("dd", {}, p.applied_on + (p.by ? " · " + p.by : ""))] : null, p.proof ? [h("dt", {}, "Proof"), h("dd", {}, p.proof)] : null,
     h("dt", {}, "Found"), h("dd", {}, day(p.found) + " on " + (p.source || "?") + (p.published ? " · posted " + p.published : "")));
   const note = h("textarea", { placeholder: "A note of your own", value: p.note || "", rows: 2 });
@@ -633,6 +707,7 @@ async function openPosting(id, again) {
       p.site_notes ? h("details", { style: "margin-top:10px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "What is known about this careers site"), h("div", { class: "posting small" }, p.site_notes.replace(/<!--.*?-->\s*/s, ""))) : null,
       h("h3", {}, "The posting"), h("div", { class: "posting" }, p.text || "(no text was kept)")),
     h("div", { class: "foot" }, applyUrl ? h("a", { class: "btn " + (p.state === "ready" ? "primary" : ""), href: applyUrl, target: "_blank", rel: "noopener noreferrer" }, p.state === "ready" ? "Apply on their site" : "Open the posting") : null,
+      p.state === "ready" ? button("Fill in the form for me", () => autoFill(p.id)) : null,
       p.state !== "applied" ? act("I applied", async () => { await api(`postings/${p.id}/applied`, "POST", {}); toast("Marked as applied"); }) : null, h("div", { class: "spacer" }),
       p.state === "applied" ? null : p.state !== "skipped" ? act("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) throw new Error("Left as it was"); await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); }, "quiet danger") : act("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); })));
   panel.classList.add("on"); $("shade").classList.add("on"); $("shade").onclick = closePanel;

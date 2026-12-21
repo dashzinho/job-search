@@ -1,0 +1,644 @@
+"""The browser side of an application filled by itself. Run as its own program by autopilot.py:
+
+    python formfill.py JOB.json          -> one line of JSON on stdout (progress on stderr)
+
+JOB = {packet (what `jobs.py apply` gives), mode, headless, home, shots, wait_minutes}
+mode:  check   open the form, read it, say what it would do. Types nothing.
+       dry     fill everything, stop before the last button.
+       send    fill everything and press the last button (autopilot gives this only when the person's yes holds).
+       review  fill everything in a window and leave it to the person: they read it and press the button themselves.
+
+How it behaves on someone else's site, on purpose:
+- It is an ordinary browser (the person's installed Chrome or Edge, else Playwright's own) with its own profile
+  folder. Nothing about it is disguised: no altered fingerprint, no hidden automation flags, no proxies.
+- It fills only what a person could see and reach. A field hidden from people is a trap for programs and is never
+  touched; that is the whole of "passing" one.
+- A check that asks who is there (CAPTCHA, "verify you are human"), a sign-in, a code sent by mail: it stops. In a
+  window the person can do that step themselves and it carries on; without a window it hands the posting to them.
+- It types and moves at a person's pace, one form at a time; autopilot.py keeps the number of forms a day small.
+
+It decides nothing about what is true: every value comes from autofill.decide, which only uses what the person gave."""
+import json, os, random, re, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app import autofill as A      # noqa: E402
+
+SCAN = r"""
+() => {
+  const txt = (x) => ((x && (x.innerText || x.textContent)) || '').replace(/\s+/g, ' ').trim();
+  const W = Math.max(innerWidth || 0, document.documentElement.scrollWidth || 0, 800);
+  const seen = (el) => {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 3 || r.height < 3) return false;
+    if (r.right + scrollX < 1 || r.bottom + scrollY < 1 || r.left + scrollX > W) return false;      // parked off the page
+    if (getComputedStyle(el).visibility !== 'visible') return false;
+    for (let x = el; x && x.nodeType === 1; x = x.parentElement) {
+      const s = getComputedStyle(x);
+      if (s.display === 'none' || parseFloat(s.opacity) < 0.05) return false;
+      if (x.hidden || x.inert || x.getAttribute('aria-hidden') === 'true') return false;
+      if (x !== el && (s.overflow === 'hidden' || s.overflowX === 'hidden' || s.overflowY === 'hidden')) { const q = x.getBoundingClientRect(); if (q.width < 3 || q.height < 3) return false; }
+      if (/inset\(\s*(50|100)%/.test(s.clipPath || '') || /rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(s.clip || '')) return false;
+    }
+    return true;
+  };
+  const labelEl = (el) => (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || el.closest('label');
+  const labelOf = (el) => {
+    let t = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => txt(document.getElementById(i))).join(' ').trim();
+    if (!t) t = txt(labelEl(el));
+    if (!t) t = el.getAttribute('aria-label') || '';
+    if (!t) t = el.getAttribute('placeholder') || el.getAttribute('title') || '';
+    for (let x = el.parentElement, i = 0; !t && x && i < 4; x = x.parentElement, i++) {
+      const c = [...x.querySelectorAll('label, legend, [class*="label" i], [class*="question" i], h3, h4')].find((k) => !k.contains(el) && !k.querySelector('input,select,textarea') && txt(k).length > 1 && txt(k).length < 300);
+      if (c) t = txt(c);
+    }
+    return t;
+  };
+  const need = (el, label) => el.required || el.getAttribute('aria-required') === 'true' || /[*\u2731\u2217]|\(required\)|\brequired\b|pflichtfeld|obligatoire/i.test(label) ||
+    !!el.closest('.required, [class*="required" i], [data-required="true"]');
+  const groupQ = (els) => {
+    const fs = els[0].closest('fieldset');
+    if (fs && fs.querySelector('legend')) return txt(fs.querySelector('legend'));
+    const g = els[0].closest('[role="radiogroup"], [role="group"]');
+    if (g) { const t = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => txt(document.getElementById(i))).join(' ').trim() || g.getAttribute('aria-label'); if (t) return t; }
+    let box = els[0].parentElement;
+    while (box && !els.every((e) => box.contains(e))) box = box.parentElement;
+    for (let i = 0; box && i < 4; box = box.parentElement, i++) {
+      const c = [...box.querySelectorAll('legend, label, [class*="label" i], [class*="question" i], h3, h4, p, span, div')].find((k) => !k.querySelector('input,select,textarea') && !els.some((e) => { const l = labelEl(e); return l && (l === k || l.contains(k) || k.contains(l)); }) && txt(k).length > 2 && txt(k).length < 300);
+      if (c) return txt(c);
+    }
+    return '';
+  };
+  document.querySelectorAll('[data-jf]').forEach((x) => x.removeAttribute('data-jf'));
+  document.querySelectorAll('[data-jb]').forEach((x) => x.removeAttribute('data-jb'));
+  document.querySelectorAll('[data-jt]').forEach((x) => x.removeAttribute('data-jt'));
+  // a list drawn by the page over a hidden <select>: the thing a person clicks to open it
+  const opener = (el) => {
+    for (let x = el.parentElement, i = 0; x && i < 3; x = x.parentElement, i++) {
+      if (x.querySelectorAll('select').length > 1) return null;
+      if (!seen(x)) continue;
+      const t = [...x.querySelectorAll('[role="combobox"], [aria-haspopup], button, [class*="select" i], [tabindex="0"]')].find((k) => k !== el && !k.contains(el) && seen(k));
+      if (t) return t;
+    }
+    return null;
+  };
+  const fields = [], groups = {};
+  let n = 0;
+  for (const el of document.querySelectorAll('input, select, textarea')) {
+    const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || (tag === 'input' ? 'text' : '')).toLowerCase();
+    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(type) || el.disabled) continue;
+    el.setAttribute('data-jf', String(n));
+    const base = { n: n++, name: el.getAttribute('name') || '', id: el.id || '', type, autocomplete: el.getAttribute('autocomplete') || '' };
+    if (type === 'radio' || type === 'checkbox') {
+      const key = type + ':' + (el.getAttribute('name') || 'solo-' + base.n) + ':' + ((el.form && [...document.forms].indexOf(el.form)) || 0);
+      (groups[key] = groups[key] || []).push([el, base]);
+      continue;
+    }
+    if (type === 'file') {
+      let ok = seen(el) || seen(labelEl(el));
+      for (let x = el.parentElement, i = 0; !ok && x && i < 3; x = x.parentElement, i++) ok = seen(x);
+      const label = labelOf(el) + ' ' + (el.closest('[class*="field" i], [class*="upload" i], [class*="attach" i], fieldset, li, section') ? txt(el.closest('[class*="field" i], [class*="upload" i], [class*="attach" i], fieldset, li, section')).slice(0, 200) : '');
+      fields.push({ ...base, kind: 'file', label: label.trim(), required: need(el, labelOf(el)), seen: ok, value: el.files && el.files.length ? el.files[0].name : '' });
+      continue;
+    }
+    const label = labelOf(el);
+    const combo = el.getAttribute('role') === 'combobox' || ['list', 'both'].includes(el.getAttribute('aria-autocomplete')) || el.getAttribute('aria-haspopup') === 'listbox';
+    if (tag === 'select') {
+      let ok = seen(el), custom = false;
+      if (!ok) { const t = opener(el); if (t) { t.setAttribute('data-jt', String(base.n)); ok = custom = true; } }
+      fields.push({ ...base, kind: 'select', label, required: need(el, label), seen: ok, custom, options: [...el.options].map((o) => txt(o)), value: el.selectedIndex >= 0 ? txt(el.options[el.selectedIndex]) : '' });
+    }
+    else fields.push({ ...base, kind: tag === 'textarea' ? 'area' : 'text', label, required: need(el, label), seen: seen(el), value: el.value || '', combo });
+  }
+  for (const el of document.querySelectorAll('button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(select):not(textarea)')) {      // a list the page draws itself, with nothing underneath
+    if (el.hasAttribute('data-jt') || el.hasAttribute('data-jf') || el.querySelector('input:not([type="hidden"]), select') || el.disabled) continue;
+    el.setAttribute('data-jf', String(n));
+    const label = labelOf(el);
+    fields.push({ n: n++, name: el.getAttribute('name') || '', id: el.id || '', type: '', autocomplete: '', kind: 'select', combo: true, widget: true, label, required: need(el, label), seen: seen(el), options: [], value: txt(el) });
+  }
+  for (const key of Object.keys(groups)) {
+    const g = groups[key], els = g.map((x) => x[0]), first = g[0][1];
+    const vis = els.some((e) => seen(e) || seen(labelEl(e)));
+    if (first.type === 'checkbox' && g.length === 1) {
+      const label = labelOf(els[0]);
+      fields.push({ ...first, kind: 'check', label, required: need(els[0], label), seen: vis, value: els[0].checked ? 'on' : '' });
+    } else {
+      const label = groupQ(els);
+      fields.push({ ...first, kind: first.type === 'radio' ? 'radio' : 'checks', label, required: els.some((e) => need(e, label)), seen: vis, ns: g.map((x) => x[1].n),
+        options: els.map((e) => txt(labelEl(e)) || e.getAttribute('aria-label') || e.value || ''), value: els.map((e, i) => (e.checked ? i : -1)).filter((i) => i >= 0).join(',') });
+    }
+  }
+  fields.sort((a, b) => a.n - b.n);
+  const buttons = [];
+  let b = 0;
+  for (const el of document.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a')) {
+    const t = txt(el) || el.value || el.getAttribute('aria-label') || '';
+    if (!t || t.length > 60 || !seen(el)) continue;
+    const leads = el.tagName === 'A' && /\/apply\b|oneclick-ui|\/application\b|\/bewerb|\/postul|\/candidat/i.test(el.getAttribute('href') || '');
+    if (el.tagName === 'A' && !leads && !/apply|bewerb|postul|interested|application|reject|decline|ablehnen|refuser|necessary|notwendig|essential/i.test(t)) continue;
+    el.setAttribute('data-jb', String(b));
+    buttons.push({ n: b++, text: t, submit: (el.getAttribute('type') || '').toLowerCase() === 'submit', inform: !!el.closest('form'), off: !!el.disabled || el.getAttribute('aria-disabled') === 'true', leads });
+  }
+  const human = [...document.querySelectorAll('iframe')].some((f) => {
+    const s = f.getAttribute('src') || '';
+    if (!seen(f)) return false;
+    if (/recaptcha\/(api2|enterprise)\/bframe/.test(s)) return true;                                   // the picture puzzle is up
+    if (/recaptcha\/(api2|enterprise)\/anchor/.test(s)) return !/size=invisible/.test(s);               // a box to tick (the corner badge is not one)
+    return /hcaptcha\.com\/captcha|challenges\.cloudflare\.com|arkoselabs|funcaptcha|geetest|datadome|perimeterx|px-captcha/.test(s);
+  }) || !!document.querySelector('#px-captcha, .g-recaptcha:not([data-size="invisible"]) iframe, #challenge-form, #cf-challenge-running');
+  const bad = [...document.querySelectorAll('[role="alert"], [class*="error" i], [class*="invalid" i], [aria-live="assertive"]')].filter((x) => seen(x) && !x.querySelector('input,select,textarea'))
+    .map((x) => txt(x)).filter((t) => t.length > 2 && t.length < 200);
+  return { fields, buttons, human, password: [...document.querySelectorAll('input[type="password"]')].some(seen), invalid: document.querySelectorAll('[aria-invalid="true"]').length,
+    errors: [...new Set(bad)].slice(0, 8), text: txt(document.body).slice(0, 20000), lines: (document.body ? document.body.innerText || '' : '').split(/\n+/).map((l) => l.trim()).filter(Boolean).slice(0, 400) };
+}
+"""
+CHECK_FRAMES = r"recaptcha|hcaptcha|cloudflare|arkoselabs|doubleclick|googletagmanager|about:blank"
+REJECT = r"^(reject( all)?( cookies)?|reject non essential( cookies)?|decline( all)?( cookies)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?necessary( cookies)? only|alle ablehnen|ablehnen|nur (notwendige|erforderliche)( cookies)?|tout refuser|refuser( tout)?|continue without accepting|continuer sans accepter)$"
+
+
+def say(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+def nap(a, b):
+    time.sleep(random.uniform(a, b))
+
+
+class Form:
+    """the page as it is now: the frame the form is in, its fields and buttons, and what the whole page says"""
+
+    def __init__(self, page):
+        self.page, best, texts, lines = page, None, [], []
+        self.human = self.password = self.widget = False
+        for fr in page.frames:
+            if fr != page.main_frame and re.search(CHECK_FRAMES, fr.url or ""):
+                self.widget = self.widget or bool(re.search(r"turnstile|hcaptcha\.com|recaptcha/(api2|enterprise)/(anchor|bframe)|arkoselabs", fr.url or ""))      # a human check sits in the form (it may pass by itself)
+                continue
+            try:
+                d = fr.evaluate(SCAN)
+            except Exception:
+                continue
+            texts.append(d["text"]); lines += d["lines"]
+            self.human, self.password = self.human or d["human"], self.password or d["password"]
+            n = sum(1 for f in d["fields"] if f["seen"])
+            if best is None or n > best[2]:
+                best = (fr, d, n)
+        self.frame, d, _ = best or (page.main_frame, {"fields": [], "buttons": [], "errors": [], "invalid": 0}, 0)
+        self.fields, self.buttons, self.errors, self.invalid = d["fields"], d["buttons"], d["errors"], d["invalid"]
+        self.text, self.lines = A.fold(" ".join(texts)), lines
+        self.human = self.human or (len(self.text) < 1500 and bool(re.search(A.HUMAN, self.text)))
+        self.real = [f for f in self.fields if f["seen"] and f["kind"] in ("text", "area", "file", "select")]
+
+    def loc(self, n):
+        return self.frame.locator(f'[data-jf="{n}"]')
+
+    def press(self, kind):
+        """the button of this kind, the form's own submit first, the last one on the page (None when there is none)"""
+        hits = [b for b in self.buttons if not b.get("off") and (self.leads(b) if kind == "open" else A.button(b["text"]) == kind)]
+        hits.sort(key=lambda b: (b["submit"], b["inform"], b["n"]) if kind != "open" else (A.opens(b["text"]), -b["n"]))
+        return self.frame.locator(f'[data-jb="{hits[-1]["n"]}"]') if hits else None
+
+    @staticmethod
+    def leads(b):
+        return A.opens(b["text"]) or (b.get("leads") and not re.search(A.ELSEWHERE, A.fold(b["text"])))
+
+    def send_off(self):
+        """a button to send exists but cannot be pressed (yet)"""
+        return any(b.get("off") and A.button(b["text"]) == "send" for b in self.buttons)
+
+    def sent_line(self):
+        return next((l for l in self.lines if re.search(A.SENT, A.fold(l))), "")
+
+
+def settle(page, a=1.2, b=2.4):
+    try:
+        page.wait_for_load_state("networkidle", timeout=8000)
+    except Exception:
+        pass
+    nap(a, b)
+
+
+def no_cookies(page):
+    """a cookie banner: the answer that shares least, when it offers one"""
+    for fr in page.frames:
+        try:
+            for b in fr.evaluate(SCAN)["buttons"]:
+                if re.search(REJECT, A.fold(b["text"])):
+                    fr.locator(f'[data-jb="{b["n"]}"]').click(timeout=3000)
+                    nap(0.5, 1.0)
+                    return
+        except Exception:
+            pass
+
+
+def digits(s):
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def tick(form, n):
+    loc = form.loc(n)
+    try:
+        loc.check(timeout=2500)
+    except Exception:
+        form.frame.evaluate("""(n) => { const e = document.querySelector('[data-jf="' + n + '"]'); if (!e || e.checked) return;
+            const l = (e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]')) || e.closest('label'); (l || e).click(); }""", n)
+    return loc.is_checked()
+
+
+def options_shown(form):
+    out = []
+    for o in form.frame.locator('[role="option"]').all()[:250]:
+        try:
+            if o.is_visible():
+                out.append((o, " ".join(o.inner_text().split())))
+        except Exception:
+            pass
+    return out
+
+
+def do(form, f, d, p, ctx, files, look=False):
+    """carry out one decision. Returns (what happened: 'done' | 'left' | 'ask', a word about it)"""
+    act, loc = d["do"], form.loc(f["n"])
+    if act in ("leave", "trap"):
+        return "left", d.get("why", "")
+    if act == "ask":
+        return "ask", d["question"]
+    try:
+        if f["kind"] != "file" and f["kind"] not in ("radio", "checks", "check") and not f.get("custom"):
+            loc.scroll_into_view_if_needed(timeout=4000)
+        if act == "upload":
+            path = files.get(d["file"])
+            if not path or not os.path.isfile(path):
+                return "ask", f"the {d['file']} file is missing"
+            if f.get("value") and os.path.basename(path).lower() == f["value"].lower():
+                return "done", "already there"
+            loc.set_input_files(path, timeout=15000)
+            nap(1.5, 3.0)
+            ok = os.path.basename(path).lower() in form.frame.evaluate("() => (document.body.innerText || '').toLowerCase()") or loc.evaluate("(e) => !!(e.files && e.files.length)")
+            return ("done", os.path.basename(path)) if ok else ("ask", f"the {d['file']} file did not attach to: {A.question(f['label'])[:80]}")
+        if act == "check":
+            return ("done", "ticked") if tick(form, f["n"]) else ("ask", f"could not tick: {A.question(f['label'])[:120]}")
+        if act == "pick" and f["kind"] == "select" and f.get("custom"):
+            text, chosen = f["options"][d["index"]], "(e, i) => e.selectedIndex === i"
+            form.frame.locator(f'[data-jt="{f["n"]}"]').click(timeout=5000)
+            nap(0.4, 0.9)
+            exact = re.compile(r"^\s*" + re.escape(text) + r"\s*$")
+            for opt in (form.frame.get_by_role("option", name=text, exact=True), form.frame.locator("li, [class*='option' i], [class*='item' i]").filter(has_text=exact)):
+                hit = next((o for o in opt.all()[:20] if o.is_visible()), None)
+                if hit:
+                    hit.click(timeout=4000)
+                    nap(0.3, 0.6)
+                    break
+            else:
+                form.page.keyboard.press("Escape")
+            if not loc.evaluate(chosen, d["index"]):                # the page's list did not take it: set the real one underneath and tell the page
+                loc.select_option(index=d["index"], force=True, timeout=4000)
+                loc.dispatch_event("change")
+            return ("done", text) if loc.evaluate(chosen, d["index"]) else ("ask", A.question(f["label"]))
+        if act == "pick" and f["kind"] == "select":
+            loc.select_option(index=d["index"], timeout=5000)
+            ok = loc.evaluate("(e, i) => e.selectedIndex === i", d["index"])
+            return ("done", f["options"][d["index"]]) if ok else ("ask", A.question(f["label"]))
+        if act == "pick":
+            return ("done", f["options"][d["index"]]) if tick(form, f["ns"][d["index"]]) else ("ask", A.question(f["label"]))
+        if act == "pick_many":
+            ok = all(tick(form, f["ns"][i]) for i in d["indexes"])
+            return ("done", ", ".join(f["options"][i] for i in d["indexes"])) if ok else ("ask", A.question(f["label"]))
+        if act in ("open", "type_pick"):                           # a box that opens a list of its own
+            if f.get("widget") and f.get("value") and not A.placeholder(f["value"]) and A.fold(f["value"]) != A.fold(A.question(f["label"])):
+                return "done", "already there"
+            loc.click(timeout=5000)
+            nap(0.4, 0.9)
+            if act == "type_pick" and not f.get("widget"):
+                loc.press_sequentially(d["value"].split(",")[0][:40], delay=random.randint(45, 95))
+                nap(1.0, 1.8)
+            shown = options_shown(form)
+            if not shown and act == "open":                         # no list after all: a plain box
+                d2 = A.decide({**f, "combo": False}, p, ctx)
+                if look:
+                    return {"ask": ("ask", d2.get("question")), "leave": ("left", d2.get("why", ""))}.get(d2["do"], ("done", "would " + d2["do"]))
+                return do(form, {**f, "combo": False}, d2, p, ctx, files) if d2["do"] == "fill" else (("ask", d2["question"]) if d2["do"] == "ask" else ("left", d2.get("why", "")))
+            texts = [t for _, t in shown]
+            f["_options"] = texts[:40]
+            if act == "type_pick":
+                i = A.choose(texts, d["value"])
+                if i is None:
+                    head = A.fold(d["value"].split(",")[0])
+                    i = next((k for k, t in enumerate(texts) if head and A.fold(t).startswith(head)), None)
+                d2 = {"do": "pick", "index": i} if i is not None else ({"do": "ask", "question": A.question(f["label"])} if f.get("required") else {"do": "leave", "why": "no suggestion matched"})
+            else:
+                d2 = A.decide({**f, "kind": "select", "combo": False, "options": texts}, p, ctx)
+            if look:                                                # only looking: close the list again, choose nothing
+                form.page.keyboard.press("Escape")
+                nap(0.2, 0.4)
+                return {"ask": ("ask", d2.get("question")), "leave": ("left", d2.get("why", ""))}.get(d2["do"], ("done", "would pick: " + texts[d2["index"]] if d2["do"] == "pick" else "would " + d2["do"]))
+            if d2["do"] == "pick":
+                shown[d2["index"]][0].click(timeout=4000)
+                nap(0.3, 0.7)
+                return "done", texts[d2["index"]]
+            form.page.keyboard.press("Escape")
+            if act == "type_pick":
+                loc.fill("")
+            return ("ask", d2["question"]) if d2["do"] == "ask" else ("left", d2.get("why", ""))
+        if act == "fill":
+            v = d["value"]
+            if (f.get("value") or "").strip() == v.strip():
+                return "done", "already there"
+            loc.click(timeout=5000)
+            if len(v) > 120 or f.get("type") in ("date", "number", "month"):
+                loc.fill(v)
+            else:
+                loc.fill("")
+                loc.press_sequentially(v, delay=random.randint(35, 80))
+            back = loc.input_value()
+            same = A.fold(back) == A.fold(v) or (f.get("type") == "tel" or digits(v) and len(digits(v)) > 6) and digits(back).endswith(digits(v)[-7:])
+            if not same:
+                loc.fill(v)
+                back = loc.input_value()
+                same = A.fold(back) == A.fold(v) or (digits(v) and len(digits(v)) > 6 and digits(back).endswith(digits(v)[-7:]))
+            return ("done", v if len(v) < 60 else v[:40] + "…") if same else ("ask", f"the form would not keep the value for: {A.question(f['label'])[:120]}")
+    except Exception as ex:
+        why = str(ex).split("\n")[0][:160]
+        return ("ask", f"{A.question(f['label'])[:120]} (could not be set: {why})") if f.get("required") else ("left", "could not be set: " + why)
+    return "left", "nothing to do"
+
+
+def fill(form, packet, report, dry=False):
+    """fill the page as it is now, again while filling brings up new fields. Returns (form as it is now, the questions that stop it)."""
+    p, asks, seen = A.profile(packet), [], set()
+    for _ in range(4):
+        fresh = 0
+        for f, d in A.plan(form.fields, packet):
+            key = (f["kind"], A.fold(f.get("label")), f.get("name"), f.get("id") if f["kind"] == "file" or not f.get("label") else "")
+            if key in seen:
+                continue
+            seen.add(key)
+            fresh += 1
+            label = A.question(f.get("label"))[:120] or f.get("name") or f["kind"]
+            if d["do"] == "trap":
+                report["traps"] += 1
+                continue
+            if dry and d["do"] == "open":                       # a list that shows its choices only when opened: look, choose nothing
+                how, word = do(form, f, d, p, {}, packet["files"], look=True)
+            elif dry:
+                how, word = {"ask": ("ask", d.get("question")), "leave": ("left", d.get("why"))}.get(d["do"], ("done", "would " + d["do"]))
+            else:
+                files = [x for x in form.fields if x["kind"] == "file" and x["seen"]]
+                ctx = {"has_letter_file": any(re.search(A.LETTER_FILE, A.fold(x["label"])) for x in files), "only_file": len(files) == 1}
+                how, word = do(form, f, d, p, ctx, packet["files"])
+                if how == "done":
+                    nap(0.35, 1.1)
+            if how == "ask":
+                opts = [o for o in (f.get("_options") or f.get("options") or []) if not A.placeholder(o)][:40]
+                asks.append({"question": word, "theirs": bool(d.get("theirs")), "options": opts,
+                             "kind": "choice" if opts or f["kind"] in ("select", "radio", "checks", "check") else "write" if f["kind"] == "area" or len(word) > 70 else "short"})
+            report["filled" if how == "done" else "asked" if how == "ask" else "left"].append({"field": label, "what": word or ""})
+        if dry or not fresh:
+            break
+        nap(0.4, 0.8)
+        form = Form(form.page)
+    return form, asks
+
+
+def reach(context, page, packet):
+    """get to the form: the address, then at most two buttons that lead to it. Returns (page, form, why not)"""
+    url, fam = packet["start_at"], packet.get("family")
+    bare = url.split("#")[0].split("?")[0].rstrip("/")
+    if fam == "lever" and not bare.endswith("/apply"):
+        url = bare + "/apply"
+    if fam == "ashby" and not bare.endswith("/application"):
+        url = bare + "/application"
+    try:
+        r = page.goto(url, wait_until="domcontentloaded", timeout=45000)
+    except Exception as ex:
+        return page, None, "the page did not open: " + str(ex).split("\n")[0][:120]
+    settle(page)
+    if r is not None and r.status in (404, 410):
+        return page, Form(page), "closed"
+    return seek(context, page)
+
+
+def wall(form):
+    """a sign-in or sign-up page stands where the form should be"""
+    return form.password and len(form.real) < 6
+
+
+def theirs(page, form, headed, minutes=8):
+    """a step only the person may take (a check that asks who is there, a sign-in): in a window, wait while they take it.
+    Returns the page as it is afterwards, or None when the step still stands (or there is no window to take it in)."""
+    if not (form.human or wall(form)):
+        return form
+    if not headed:
+        return None
+    say("waiting: " + ("the site asks who is there" if form.human else "the site wants you to sign in or make your account") + "; that step is yours, in the window")
+    end = time.time() + minutes * 60
+    while time.time() < end:
+        time.sleep(2)
+        if page.is_closed():
+            return None
+        try:
+            form = Form(page)
+        except Exception:
+            continue
+        if not (form.human or wall(form)):
+            settle(page, 1.0, 2.0)
+            return Form(page)
+    return None
+
+
+def seek(context, page):
+    """from the page as it is: the form, through at most two buttons that lead to it. Returns (page, form, why not)"""
+    no_cookies(page)
+    for step in range(3):
+        form = Form(page)
+        if form.human or wall(form):
+            return page, form, ""
+        if len(form.real) >= 3 and any(f["kind"] == "file" or f.get("type") == "email" or re.search(r"e ?mail", A.fold(f["label"])) for f in form.real):
+            return page, form, ""
+        if re.search(A.CLOSED, form.text) and not form.press("open"):
+            return page, form, "closed"
+        b = form.press("open")
+        if not b or step == 2:
+            return page, form, "closed" if re.search(A.CLOSED, form.text) else "no application form was found on the page"
+        before = len(context.pages)
+        try:
+            b.click(timeout=6000)
+        except Exception:
+            return page, form, "the button to the form could not be pressed"
+        settle(page, 1.5, 3.0)
+        if len(context.pages) > before:
+            page = context.pages[-1]
+            settle(page)
+        no_cookies(page)
+    return page, Form(page), "no application form was found on the page"
+
+
+def outcome(page, seconds, before, headed, his_turn=False):
+    """watch the page after the last button (or while the person has it): ('sent', its words) | ('human' | 'code' | 'errors' | 'unsure' | 'gone', what)"""
+    end, told, waited = time.time() + seconds, False, 0
+    while time.time() < end:
+        time.sleep(1.5)
+        waited += 1.5
+        if page.is_closed():
+            return "gone", ""
+        try:
+            f = Form(page)
+        except Exception:
+            continue
+        line = f.sent_line()
+        if line and line not in before:
+            return "sent", line[:300]
+        if f.human or re.search(A.CODE, f.text):
+            if not headed:
+                return ("human", "a check that asks who is there came up") if f.human else ("code", "the site sent a code to your e-mail and waits for it")
+            if not told:
+                say("waiting: the window needs you (a human check or a code from your mail)")
+                told = True
+                end = max(end, time.time() + 600)
+            continue
+        if not his_turn and waited > 6 and (f.invalid or f.errors):
+            return "errors", "; ".join(f.errors)[:300] or f"{f.invalid} fields are marked as wrong"
+    return "unsure", ""
+
+
+def launch(pw, home, headless):
+    args = dict(user_data_dir=os.path.join(home, "browser"), headless=headless, viewport={"width": 1280, "height": 900}, accept_downloads=False)
+    last = None
+    for channel in ("chrome", "msedge", None):            # the browser already on this computer; Playwright's own only when it was installed
+        try:
+            return pw.chromium.launch_persistent_context(**args, **({"channel": channel} if channel else {}))
+        except Exception as ex:
+            last = ex
+    raise RuntimeError("no browser could be started (Chrome, Edge, or `python -m playwright install chromium`): " + str(last).split("\n")[0][:160])
+
+
+def shot(page, folder, name):
+    try:
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        page.screenshot(path=path, full_page=True)
+        return path
+    except Exception:
+        return ""
+
+
+def run(job):
+    from playwright.sync_api import sync_playwright
+    packet, mode, headed = job["packet"], job["mode"], not job.get("headless")
+    report = {"filled": [], "left": [], "asked": [], "traps": 0, "steps": 0}
+    out = lambda result, **more: {"result": result, "mode": mode, **report, **more}
+    with sync_playwright() as pw:
+        ctx = launch(pw, job["home"], not headed)
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            if mode == "open":                                      # a window for the person: to sign in themselves, once
+                page.goto(packet["start_at"], wait_until="domcontentloaded", timeout=45000)
+                end = time.time() + int(job.get("wait_minutes", 15)) * 60
+                while time.time() < end and any(not p.is_closed() for p in ctx.pages):
+                    time.sleep(1.5)
+                return {"result": "opened", "mode": mode}
+            page, form, why = reach(ctx, page, packet)
+            if why == "closed":
+                return out("closed", why="the posting is no longer open", at=page.url)
+            if why:
+                return out("failed", why=why, at=page.url, shot=shot(page, job["shots"], "form-not-found.png"))
+            for _ in range(3):                                      # a check, then a sign-in: each is theirs, and after each the form is looked for again
+                if not (form.human or wall(form)):
+                    break
+                check = form.human
+                if theirs(page, form, headed and mode != "check") is None:
+                    return out("needs_him", why="the site asks who is there (a human check) before the form: that step is yours" if check else "the site wants a sign-in or an account before the form", at="" if page.is_closed() else page.url, account=not check)
+                page = next((p for p in reversed(ctx.pages) if not p.is_closed()), page)
+                page, form, why = seek(ctx, page)
+                if why:
+                    return out("closed" if why == "closed" else "failed", why="the posting is no longer open" if why == "closed" else why, at=page.url)
+            before = {l for l in form.lines if re.search(A.SENT, A.fold(l))}
+
+            def hand(why):
+                """in a window, what could not be done is theirs to finish there; this watches for the confirming page"""
+                if mode != "review" or page.is_closed():
+                    return None
+                say("left to you in the window: " + why)
+                how, word = outcome(page, int(job.get("wait_minutes", 20)) * 60, before, True, his_turn=True)
+                return out("sent", by="him", proof=word, at=page.url, shot=shot(page, job["shots"], "form-sent.png")) if how == "sent" else None
+            asks = []
+            for step in range(8):
+                report["steps"] = step + 1
+                say(f"step {step + 1}: {len(form.real)} fields")
+                form, more = fill(form, packet, report, dry=(mode == "check"))
+                asks += more
+                if asks or mode == "check":
+                    break
+                if form.press("send") and not form.press("next"):
+                    break
+                nxt = form.press("next")
+                if not nxt:
+                    break
+                nap(0.6, 1.4)
+                nxt.click(timeout=8000)
+                settle(page, 1.0, 2.0)
+                new = Form(page)
+                if new.human or wall(new):                          # in the middle of the form: theirs too
+                    check = new.human
+                    new = theirs(page, new, headed)
+                    if new is None:
+                        return out("needs_him", why="a human check came up in the middle of the form" if check else "the site wants a sign-in in the middle of the form", at="" if page.is_closed() else page.url, account=not check)
+                if new.invalid or (new.errors and {f["n"] for f in new.fields} == {f["n"] for f in form.fields} and new.text[:400] == form.text[:400]):
+                    why = "the form refused a page: " + ("; ".join(new.errors)[:240] or "fields marked as wrong")
+                    pic = shot(page, job["shots"], "form-refused.png")
+                    return hand(why) or out("failed", why=why, at=page.url, shot=pic)
+                form = new
+            if mode == "check":
+                return out("checked", questions=asks, has_send=bool(form.press("send") or form.press("next") or form.send_off()), widget=form.widget, at=page.url)
+            if asks:
+                pic = shot(page, job["shots"], "form-stopped.png")
+                return hand("the form asks what only you can answer: " + "; ".join(q["question"] for q in asks)[:300]) or out("asks", questions=asks, at="" if page.is_closed() else page.url, shot=pic)
+            send = form.press("send")
+            pic = shot(page, job["shots"], "form-before-send.png")
+            if not send and form.send_off():
+                nap(2.5, 4.0)                                       # some forms wake the button a moment after the last field
+                form = Form(page)
+                send = form.press("send")
+            if not send:
+                if form.send_off() and form.widget:
+                    return out("needs_him", why="the form has a human check that did not pass by itself: that step is yours", at=page.url, shot=pic)
+                why = "the form is filled but " + ("its send button stays switched off: something required is missing" if form.send_off() else "no button to send it was found")
+                return hand(why) or out("failed", why=why, at="" if page.is_closed() else page.url, shot=pic)
+            if mode == "dry":
+                return out("filled", at=page.url, shot=pic)
+            if mode == "review":
+                say("the form is filled in the window: read it and press the button yourself")
+                try:
+                    send.scroll_into_view_if_needed(timeout=3000)
+                except Exception:
+                    pass
+                how, word = outcome(page, int(job.get("wait_minutes", 20)) * 60, before, True, his_turn=True)
+                if how == "sent":
+                    return out("sent", by="him", proof=word, at=page.url, shot=shot(page, job["shots"], "form-sent.png"))
+                return out("filled", why="the form was filled and left to you; no confirming page was seen" + (" (the window was closed)" if how == "gone" else ""), at="" if page.is_closed() else page.url, shot=pic)
+            nap(0.8, 2.0)
+            send.click(timeout=8000)
+            how, word = outcome(page, 45, before, headed)
+            after = shot(page, job["shots"], "form-sent.png" if how == "sent" else "form-after-send.png")
+            if how == "sent":
+                return out("sent", by="auto", proof=word, at=page.url, shot=after)
+            if how in ("human", "code") or (how in ("unsure", "errors") and form.widget):
+                return out("needs_him", why=(word if how in ("human", "code") else "the form has a human check that did not pass by itself") + "; the application is not confirmed as sent", at=page.url, shot=after)
+            if how == "errors":
+                return out("failed", why="the form refused to send: " + word, at=page.url, shot=after)
+            return out("unsure", why="the last button was pressed but no confirming page came", at="" if page.is_closed() else page.url, shot=after)
+        finally:
+            try:
+                ctx.close()
+            except Exception:
+                pass
+
+
+if __name__ == "__main__":
+    job = json.load(open(sys.argv[1], encoding="utf-8"))
+    try:
+        res = run(job)
+    except Exception as ex:
+        res = {"result": "failed", "why": "the browser run broke: " + str(ex).split("\n")[0][:240]}
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps(res, ensure_ascii=False))

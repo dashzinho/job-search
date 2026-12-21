@@ -72,5 +72,12 @@
   "folder": "",
   "documents_folder": "",
   "accounts_allowed": "",
+  "auto": {
+    "_": "Forms filled by themselves (jobs.py auto): at most this many sent a day, this many a day at one employer, this many minutes between two. Small on purpose.",
+    "a_day": 6,
+    "per_site_a_day": 2,
+    "gap_minutes": 4,
+    "headless": true
+  },
   "mailbox_hint": ""
 }

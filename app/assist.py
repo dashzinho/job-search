@@ -221,6 +221,10 @@ def draft_profile(note=lambda **k: None):
                           "THEIR DOCUMENTS:\n" + texts()])
     note(step="drafting your profile")
     d = answer_json(prompt)
+    if isinstance(d.get("layout"), dict):
+        lay, kinds = d["layout"], {m["kind"] for m in index()}
+        if "letter" not in kinds and isinstance(lay.get("letter"), dict):      # no letter of theirs to copy: a date and a subject line, as letters have
+            lay["letter"].pop("subject", None); lay["letter"].pop("date", None)
     out = {"facts": d.get("facts") if isinstance(d.get("facts"), dict) else {}, "projects": d.get("projects") if isinstance(d.get("projects"), dict) else {},
            "style": str(d.get("style") or ""), "layout": d.get("layout") if isinstance(d.get("layout"), dict) else {},
            "questions": [str(q) for q in d.get("questions") or []][:6], "made": int(time.time()), "from": [m["name"] for m in index()]}

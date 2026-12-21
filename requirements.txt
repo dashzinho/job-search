@@ -2,3 +2,4 @@
 reportlab    # draws the CV and the letter as PDF
 openpyxl     # the Excel export
 pypdf        # reads a CV or a letter you give it as PDF
+# optional: playwright   (python -m pip install playwright) fills application forms by itself, in the Chrome or Edge already installed

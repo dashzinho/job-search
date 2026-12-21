@@ -1,0 +1,65 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Planner at Example Works</title>
+<style>
+  body { font: 15px sans-serif; max-width: 640px; margin: 30px auto; }
+  label { display: block; margin: 12px 0 4px; }
+  .pill input { position: absolute; opacity: 0; } .pill label { display: inline-block; border: 1px solid #999; padding: 6px 12px; }
+  .off { position: absolute; left: -9999px; } .clip { height: 0; overflow: hidden; }
+</style></head>
+<body>
+<h1>Planner</h1>
+<div id="closed" hidden><p>This position is no longer available.</p></div>
+<form id="f">
+  <!-- five fields no person can see -->
+  <input name="website" style="display:none" tabindex="-1" autocomplete="off">
+  <div class="off"><label for="fax">Fax (leave empty)</label><input id="fax" name="fax"></div>
+  <div aria-hidden="true"><label>Confirm e-mail <input name="confirm_email" type="email"></label></div>
+  <div style="opacity:0"><label>Company <input name="company_hp"></label></div>
+  <div class="clip"><label><input type="checkbox" name="robot"> I am a robot</label></div>
+
+  <label for="fn">First Name *</label><input id="fn" name="first_name" required>
+  <label for="ln">Last Name *</label><input id="ln" name="last_name" required>
+  <label for="em">Email *</label><input id="em" name="email" type="email" required>
+  <label for="ph">Phone</label><input id="ph" name="phone" type="tel">
+  <label for="li">LinkedIn Profile</label><input id="li" name="linkedin">
+  <label for="tw">Twitter</label><input id="tw" name="twitter">
+  <div class="field"><span>Resume/CV *</span> <label for="cv" style="display:inline">Attach</label><input id="cv" name="resume" type="file" style="display:none"><span id="cvn"></span></div>
+  <div class="field"><span>Cover Letter</span> <label for="cl" style="display:inline">Attach</label><input id="cl" name="cover_letter" type="file" style="display:none"><span id="cln"></span></div>
+  <label for="sal">Salary expectations</label><input id="sal" name="salary">
+  <fieldset><legend>Are you legally authorised to work in Switzerland? *</legend>
+    <div class="pill"><input type="radio" name="auth" id="a1" value="yes" required><label for="a1">Yes</label> <input type="radio" name="auth" id="a2" value="no"><label for="a2">No</label></div></fieldset>
+  <div id="more" hidden><label for="permit">Which work permit do you hold? *</label><input id="permit" name="permit" required></div>
+  <label for="g">Gender</label><select id="g" name="gender"><option value="">Please select</option><option>Female</option><option>Male</option><option>Decline to self-identify</option></select>
+  <div class="cs"><label for="src">How did you hear about us? *</label>
+    <select id="src" name="source" required style="display:none"><option value="">Please select</option><option>Job board</option><option>LinkedIn</option><option>A friend</option></select>
+    <button type="button" class="cs-open" id="srcb">Please select</button>
+    <ul id="srcl" hidden><li role="option">Job board</li><li role="option">LinkedIn</li><li role="option">A friend</li></ul></div>
+  <div><span id="nl">Notice period</span> <button type="button" aria-haspopup="listbox" aria-labelledby="nl" id="nb">Select One</button><input type="hidden" name="notice" id="nv">
+    <ul id="nlist" hidden><li role="option">1 month</li><li role="option">3 months</li><li role="option">6 months</li></ul></div>
+  <div id="extra"></div>
+  <label><input type="checkbox" name="privacy" required> I have read the applicant privacy notice and agree to the processing of my personal data *</label>
+  <label><input type="checkbox" name="news"> Keep me posted about future opportunities and the newsletter</label>
+  <div id="human"></div>
+  <p><button type="button" id="li-apply">Apply with LinkedIn</button> <button type="submit">Submit application</button></p>
+</form>
+<script>
+  const q = new URLSearchParams(location.search), f = document.getElementById('f');
+  for (const [i, n] of [['cv', 'cvn'], ['cl', 'cln']]) document.getElementById(i).onchange = (e) => { document.getElementById(n).textContent = e.target.files[0] ? e.target.files[0].name : ''; };
+  document.querySelectorAll('[name=auth]').forEach((r) => r.onchange = () => { document.getElementById('more').hidden = !document.getElementById('a1').checked; document.getElementById('permit').disabled = !document.getElementById('a1').checked; });
+  document.getElementById('permit').disabled = true;
+  for (const [b, l, set] of [['srcb', 'srcl', (t) => { const s = document.getElementById('src'); s.value = t; s.dispatchEvent(new Event('change')); }], ['nb', 'nlist', (t) => { document.getElementById('nv').value = t; }]]) {
+    document.getElementById(b).onclick = () => { document.getElementById(l).hidden = !document.getElementById(l).hidden; };
+    document.querySelectorAll('#' + l + ' li').forEach((li) => li.onclick = () => { set(li.textContent); document.getElementById(b).textContent = li.textContent; document.getElementById(l).hidden = true; });
+  }
+  if (q.get('wall')) { f.remove(); document.body.insertAdjacentHTML('beforeend', '<form><h2>Sign in</h2><label>Email <input type="email" name="u"></label><label>Password <input type="password" name="p"></label><button>Sign in</button></form>'); }
+  if (q.get('ask')) document.getElementById('extra').innerHTML = '<label for="x">Describe your favourite forecasting method *</label><textarea id="x" name="method" required></textarea>';
+  if (q.get('human')) document.getElementById('human').innerHTML = '<iframe src="/hcaptcha.com/captcha/v1/frame" width="300" height="80"></iframe>';
+  if (q.get('closed')) { f.remove(); document.getElementById('closed').hidden = false; }
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const d = {}; new FormData(f).forEach((v, k) => { d[k] = v instanceof File ? v.name : v; });
+    await fetch('/submit', { method: 'POST', body: JSON.stringify(d) });
+    document.body.innerHTML = q.get('silent') ? '<p>Hello.</p>' : '<h1>Thank you for applying.</h1><p>We have received your application.</p>';
+  };
+</script>
+</body></html>

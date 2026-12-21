@@ -5,6 +5,7 @@
     python jobs.py <command> [args]      the same things from a command line, one line of JSON each (python jobs.py for the list)
     python jobs.py write ID              the app writes the CV and the letter for one fit itself (with Claude Code or Codex on this computer)
     python jobs.py material | draft | accept   your documents, and the profile drafted from them (python jobs.py material for the list)
+    python jobs.py auto ID | check | queue | status   an application form filled by itself (and sent, when your yes holds)
     python jobs.py linkedin <command>    the LinkedIn helper (plan, script, save, take)
     python jobs.py import FILE.json      take in the postings of an older ledger kept as one JSON file
 
@@ -78,6 +79,9 @@ if __name__ == "__main__":
     elif what in ("material", "draft", "accept"):
         from app import assist
         assist.main(sys.argv[1:])
+    elif what == "auto":
+        from app import autopilot
+        autopilot.main(sys.argv[2:])
     elif what == "linkedin":
         from app import linkedin
         sys.argv = ["jobs.py linkedin"] + sys.argv[2:]

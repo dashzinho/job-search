@@ -43,6 +43,9 @@ same is open to you, and saves you the work when nothing speaks against it:
   itself those it can (`jobs.py board list` shows each site and how it is read). A site marked `browser` is yours
   to read with your browser tool: `jobs.py board read NAME` gives the steps.
 
+The app also fills in an application form for them ("Fill in the form for me" on a posting): a window opens with
+the form filled from their profile, and they press the last button themselves.
+
 What the app never does by itself is what you never do without their yes: send an application.
 
 ## What this needs (any coding agent: Claude Code, Codex, ...)
@@ -142,7 +145,76 @@ Read only: never click Apply, Easy Apply, Save, Follow, Connect or Message, and 
 The script lists nothing where the page plainly shows postings: LinkedIn changed its page. Say so and stop; it is
 repaired in `app/linkedin_page.js`, not by clicking through by hand.
 
+## Applying by itself (`jobs.py auto`)
+
+For an employer's own application form that needs no account (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
+Recruitee, Personio, Teamtailor, BambooHR, and most plain forms on a company's site), try this FIRST: it fills the
+form in a browser of its own in about a minute, without you clicking through it. `jobs.py auto status` says whether
+the browser part is there (it needs the Playwright package; missing: ask before installing).
+
+- `jobs.py auto ID` (or `auto next` for the best ready posting). What it does depends on whose yes there is:
+  - Their yes holds (`may_send`: a standing rule, or their yes to this posting): filled and sent; the confirming
+    page's words are the proof and the posting is `applied`.
+  - No yes: the form is filled in a window on their screen and left there. They read it and press the last button
+    themselves; it sees the confirming page and marks the posting applied. Say that a window is open and waits.
+  - `--dry`: filled, a picture taken (`form-before-send.png` in the posting's folder), nothing pressed. Show them
+    the picture, and on their yes go on with `jobs.py apply ID --ask` as usual.
+  - `--yes` means "they said yes to this posting in this chat". It counts only where nothing else can check a yes
+    (no standing rule can exist there); never pass it on your own.
+- `jobs.py auto prepare`: everything that can be done before the person is needed, in one go (several minutes, in
+  the background if you can). It looks for the employer's own form for postings found on a job board, opens the form
+  of every ready posting (typing nothing), collects what each asks, and drafts the written answers. `jobs.py auto
+  board` then says where every open posting stands: `go` (can be filled and sent), `questions`, `needs_you`,
+  `to_check`, `documents` (needs its CV and letter first), `by_hand` (a board, or a site that wants an account).
+  The person sees the same on the Autopilot page of the app and can answer there.
+- What a form asks, and who answers:
+  - A fact about them (sponsorship, a language level, yes or no): only they answer. Ask them all in one go, then
+    `jobs.py answers set KEY "value"` for a standard one (`jobs.py answers` lists them: `authorised_to_work`,
+    `needs_sponsorship`, `german_level`...) or `jobs.py answers set-question "the question" "their answer"`. Given
+    once, it is used on every later form, also when the next form words it differently.
+  - Asked in writing ("Why do you want to work here?"): `jobs.py auto draft ID` drafts each from their facts and
+    projects and checks it against them like a letter. A draft is a proposal: read it to them or show it, and what
+    they accept (or correct) goes in with `jobs.py answers set-question --for ID "the question" "the text"`. A
+    question their facts cannot answer comes back empty: it is theirs.
+- `jobs.py auto session`: one sitting. Every ready posting that can go, one after the other: sent where their yes
+  holds, otherwise each opens filled in a window and they press send. `jobs.py auto queue` is the same without
+  windows, only for what a standing rule covers.
+- `jobs.py auto signin ID` (or an address): opens the application browser at an employer's site so that THEY sign
+  in or make their account there themselves, once. It remembers the session; you never see what they type. Then
+  `jobs.py account HOST --login EMAIL`, and that site's forms can be filled like the others.
+- `jobs.py auto check` and `jobs.py auto resolve` are the two halves of `prepare` on their own.
+
+What it answers and what you do then:
+- `asks`: the form wants something nothing of theirs answers. The posting is `needs_him` and the questions are
+  noted; ask them, record the answers, run it again. Never answer one for them.
+- `needs_him`: a check that asks who is there (CAPTCHA), a sign-in, or a code sent by mail. That step is theirs:
+  `jobs.py auto ID --show` opens the form in a window where they do it themselves and it carries on.
+- In a window, whatever stops it (a question, a page the form refuses) is left to them right there: they finish and
+  send it by hand, and it is still recorded.
+- `failed`: the form was not understood. Fall back to the section below (their own browser, field by field) and
+  write what you learn with `jobs.py learn`.
+- `unsure`: the last button was pressed and no confirming page came. Look in the application mailbox for a
+  confirmation before anything is tried again; never send twice.
+
+How it stays welcome on a careers site, and what it will not do:
+- It is an ordinary browser with nothing disguised, typing at a person's pace. It fills only what a person can see:
+  a field hidden from people is a trap for programs and is left alone, which is the whole of passing one.
+- It never tries to get past a check, a sign-in or a block, and neither do you: no altered browser fingerprint, no
+  proxies, no CAPTCHA solving. A site that asks who is there gets the person.
+- Few forms, far apart: at most 6 a day and 2 a day at one employer, minutes between two (`criteria.json` `auto`:
+  `a_day`, `per_site_a_day`, `gap_minutes`). Never raise these on your own.
+- Never LinkedIn, Indeed, Xing or a job board's own apply button: their terms forbid a program, and the person's
+  account there matters more than one application.
+- A site that wants an account first (Workday, SuccessFactors and the like) is done WITH them: `jobs.py auto ID
+  --show` (or "Open it for me" in the app) opens it in a window, they sign in or make the account there themselves,
+  and the form is filled from there on. What it cannot fill on such a site is left to them in the same window, and
+  it still sees the confirming page and marks the posting applied. Without them at a window these are `needs_you`.
+- The same rules as any form: nothing guessed, 'prefer not to say' for gender and the like, only the consent the
+  form requires, never a password, a code or an ID number.
+
 ## Applying (their own browser)
+
+For what `jobs.py auto` cannot do: a site that wants an account, a form it did not understand, a job board's own form.
 
 `jobs.py apply` (the best ready posting) or `jobs.py apply ID` gives the packet: where to start, the two files, their
 details and answers, what is known about this site (`site_notes`) and its kind (`family_notes`: workday,
