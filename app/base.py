@@ -8,6 +8,8 @@ from .posting import STATES
 DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(DIR)
 HOME = os.path.abspath(os.environ.get("JOBS_HOME") or os.path.join(os.path.expanduser("~"), ".job-search"))     # everything a person's: postings, profile, accounts. Never inside this folder.
+if os.environ.get("JOBS_STRICT") and os.path.normcase(HOME) == os.path.normcase(os.path.abspath(os.path.join(os.path.expanduser("~"), ".job-search"))):
+    raise SystemExit("the tests (JOBS_STRICT) never run on the person's own data: set JOBS_HOME to an empty folder of their own")
 data = lambda *parts: os.path.join(HOME, *parts)
 LEDGER = data("jobs.db")
 

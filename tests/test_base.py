@@ -2,7 +2,7 @@
 import json, os, sqlite3, subprocess, sys, tempfile, threading, time, unittest
 
 os.environ["JOBS_STRICT"] = "1"
-os.environ.setdefault("JOBS_HOME", tempfile.mkdtemp(prefix="jobs-test-"))
+os.environ["JOBS_HOME"] = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")      # an empty JOBS_HOME too: never their own data
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from app import core as C, log, posting, store, work      # noqa: E402
