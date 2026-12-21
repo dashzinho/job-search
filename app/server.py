@@ -10,11 +10,11 @@ What only the person switches, here in their own page: the standing "send withou
 make accounts for them, whether a checked draft may go unread, and the mailbox it reads codes from (its password goes
 from the page straight to the keychain and is never given back). These calls are the page's; an agent working for the
 person never makes them (SKILL.md), and where a host program can check a spoken yes, it asks through that instead."""
-import json, mimetypes, os, re, threading, time, urllib.parse, webbrowser
+import json, mimetypes, os, re, subprocess, sys, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
-from . import ai, assist as A, core as C, feeds, flow as F, geo as G, interview as I, log, sources as SRC, work, writer as W
+from . import ai, assist as A, core as C, feeds, flow as F, geo as G, interview as I, log, sources as SRC, update as U, work, writer as W
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
@@ -58,7 +58,7 @@ def summary():
             "questions_open": [q for q, v in (answers.get("_questions") or {}).items() if not str(v).strip()],
             "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
             "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
-            "writer": ai.name(), "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
+            "update": U.state(), "writer": ai.name(), "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
             "round": last_round(), "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
 
 
@@ -256,9 +256,18 @@ def api(method, path, q, body):
         if a == "autopilot":
             from . import autopilot as P, autostart, rounds
             return {**P.board(), "daily": rounds.daily(), "autostart": autostart.on(), "documents": rounds.documents_a_round(), "run": auto_now(), "writer": ai.name()}
+        if a == "update":                                         # a newer version? (asked on GitHub now)
+            return U.check(now=True)
         if a == "ai":                                             # which AI writes: the choices, or what one of them offers
             return {"models": ai.models(q.get("of") or "")} if len(seg) == 2 and seg[1] == "models" else ai.state()
         raise Bad("no such thing", 404)
+    if a == "update" and method == "POST":        # the person's yes: git pull, then the app starts again
+        with LOCK:
+            if any(v.get("running") for v in work.now().values()) or C.PROGRESS["running"]:
+                raise C.Refused("something is running: update when it is done")
+            r = U.take()
+        threading.Thread(target=again, daemon=True).start()
+        return r
     if a == "ai" and method == "POST":            # it may ask a server far away: not under the lock
         if len(seg) == 2 and seg[1] == "test":
             return ai.test()
@@ -498,10 +507,27 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_any("DELETE")
 
 
+SERVER = {}
+
+
+def again():
+    """the app, started again with its new code on the same address; this one makes room"""
+    time.sleep(1)
+    port = SERVER["srv"].server_address[1]
+    quiet = {"creationflags": 0x08000000 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
+    subprocess.Popen([sys.executable, os.path.join(C.ROOT, "jobs.py"), "serve", "--no-open", "--port", str(port), "--wait"], cwd=C.ROOT,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **quiet)
+    SERVER["srv"].shutdown()
+
+
 def every_day(stop, pause=30):
-    """the daily round, for as long as the app runs"""
+    """the daily round, for as long as the app runs; and once a day, whether a newer version is out"""
     from . import rounds
     while not stop.wait(pause):
+        try:
+            U.check()
+        except Exception:
+            log.caught("update check")
         try:
             if rounds.due() and not work.running("auto") and not C.PROGRESS["running"]:
                 run_auto("run", lambda note: rounds.go(lock=LOCK, note=note, by="the daily round"))
@@ -515,7 +541,13 @@ def main(argv=()):
     if "--port" in argv:
         port = int(argv[argv.index("--port") + 1])
     srv = None
-    for p in range(port, port + 20):
+    for _ in range(40 if "--wait" in argv else 0):            # started again after an update: the old one is still making room
+        try:
+            srv = Server(("127.0.0.1", port), Handler)
+            break
+        except OSError:
+            time.sleep(0.5)
+    for p in range(port, port + 20) if srv is None else ():
         try:
             srv = Server(("127.0.0.1", p), Handler)
             port = p
@@ -524,6 +556,7 @@ def main(argv=()):
             continue
     if srv is None:
         raise SystemExit("no free port near " + str(port))
+    SERVER["srv"] = srv
     url = f"http://127.0.0.1:{port}/"
     C.wj(C.data("server.json"), {"url": url, "port": port, "pid": os.getpid(), "started": int(time.time())})
     print(f"Job search is running at {url}  (close this window to stop)", flush=True)

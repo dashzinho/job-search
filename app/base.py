@@ -125,7 +125,8 @@ def find(jid):
 
 
 def python_with(module):
-    for exe in [sys.executable, shutil.which("python"), shutil.which("py"), shutil.which("python3")]:
+    own = os.path.join(ROOT, ".venv", "Scripts", "python.exe") if os.name == "nt" else os.path.join(ROOT, ".venv", "bin", "python")     # the app's own (start.py)
+    for exe in [sys.executable, own if os.path.isfile(own) else None, shutil.which("python"), shutil.which("py"), shutil.which("python3")]:
         if not exe:
             continue
         try:

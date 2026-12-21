@@ -19,19 +19,14 @@ model. There is no account and no server elsewhere.
 
 The easy way: open this folder in Claude Code or Codex and say "set this up" (`AGENTS.md` tells it how).
 
-By hand: Python 3.10 or newer. Then double-click `start.bat` (Windows), or:
+By hand, on Windows: [Python](https://www.python.org/downloads/) 3.10 or newer, then this folder (`git clone
+https://github.com/dashzinho/job-search`, or Code → Download ZIP and unzip it), then double-click `start.bat`. The
+first start takes a minute: it gives the app its own Python inside this folder with the four small packages it uses
+(the PDFs, reading a PDF, the Excel export, filling in forms), so nothing else on your computer changes. After that
+it opens at http://127.0.0.1:8770 in a few seconds.
 
-```
-python jobs.py serve
-```
-
-and the app opens at http://127.0.0.1:8770.
-
-```
-pip install -r requirements.txt
-```
-
-adds the three small packages that draw the PDFs, read a CV you give it as PDF, and write the Excel export.
+When a newer version is out, Today says so: one button takes it (with git) or a link downloads it. Your data is in
+`.job-search` in your user folder, never in the app's folder, so an update or deleting the folder leaves it alone.
 
 **The thinking** (drafting your profile, scoring postings, writing, understanding a sentence) is done by an AI you
 choose under Profile → The AI. It is asked one question at a time, without any tool: text in, text out.
@@ -81,8 +76,7 @@ exclusion of yours passes a posting over whatever its scores. "Write CV and lett
 Applying is yours: open the posting, send the two PDFs, press "I applied". Or press "Fill in the form for me": for
 an employer's own form that needs no account, a browser window opens with everything filled in from your profile
 (your details, your answers, the two PDFs), and you read it and press the last button yourself. A question it cannot
-answer from what you gave is asked once and remembered. It needs one more package (`python -m pip install playwright`)
-and uses the Chrome or Edge you already have. It is an ordinary browser that fills only what a person can see, a few
+answer from what you gave is asked once and remembered. It uses the Chrome or Edge you already have. It is an ordinary browser that fills only what a person can see, a few
 forms a day; it never tries to get past a "prove you are human" check (that one is always yours), and it never
 touches LinkedIn or a job board's own apply button. For the rest, an agent with a browser tool can fill in the form
 for you and stop before the last button.
@@ -194,3 +188,9 @@ Giving the app to someone else: `python package.py` writes `dist/job-search.zip`
 ```
 python -m unittest discover tests
 ```
+
+They run on GitHub too, on Windows, for every change.
+
+## Licence
+
+MIT: see `LICENSE`.

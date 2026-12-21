@@ -52,7 +52,7 @@ What the app never does by itself is what you never do without their yes: send a
 
 - An agent that can run commands and keep files on the person's own computer.
 - Python 3.10 or newer. The app, the search and the ranking need nothing else. `reportlab` draws the PDFs and
-  `openpyxl` writes the Excel export. Missing: ask before installing, then `pip install -r requirements.txt`.
+  `openpyxl` writes the Excel export. Missing: ask before installing, then `python start.py` (it keeps them in the app's own `.venv`).
 - LinkedIn, job sites read in the browser, and filling in application forms need a browser tool that drives the
   person's OWN browser, where they are signed in, and can run a script in the page and upload a file (Claude in
   Chrome; with Codex, a browser MCP server such as Chrome DevTools or Playwright attached to their browser). No such

@@ -7,9 +7,11 @@ them, say what you do in plain words, and ask before you install anything.
 
 1. Python 3.10 or newer must be there: `python --version` (or `python3`). Missing: tell them and offer to install it
    the usual way for their system (winget, brew, apt); only with their yes.
-2. Ask once, then: `python -m pip install -r requirements.txt` (three small packages: PDFs, reading a PDF, Excel).
-3. `python jobs.py app` starts the app and opens it in their browser (http://127.0.0.1:8770). `start.bat` does the
-   same on Windows; offer to put a shortcut to it on their desktop.
+2. Ask once, then: `python start.py`. The first time it makes the app's own Python in `.venv` in this folder and puts
+   the four packages of requirements.txt in it (PDFs, reading a PDF, Excel, filling in forms); nothing else on the
+   computer changes. Then it starts the app and opens it (http://127.0.0.1:8770). `start.bat` is the same to
+   double-click; offer to put a shortcut to it on their desktop.
+3. A newer version is shown on the page; `python jobs.py version --now` asks now. Taking it is their yes (a button).
 4. Tell them to answer the questions on the page: it sets itself up by talking with them and reads any CV or letter
    they drop into it. They would rather talk to you: `python jobs.py setup` lists what is open; ask the same
    things and write their answers where it says (`SKILL.md`).

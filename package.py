@@ -8,7 +8,7 @@ import os, sys, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = "job-search"
-KEEP = ["jobs.py", "start.bat", "README.md", "SKILL.md", "AGENTS.md", "CLAUDE.md", "requirements.txt", ".gitignore", "package.py", "app", "tests"]
+KEEP = ["jobs.py", "start.py", "start.bat", "LICENSE", "README.md", "SKILL.md", "AGENTS.md", "CLAUDE.md", "requirements.txt", ".gitignore", "package.py", "app", "tests"]
 SKIP_DIRS = {"__pycache__", "data", "dist", ".git"}
 
 files = []

@@ -87,6 +87,9 @@ if __name__ == "__main__":
             res = {"ok": False, "error": str(ex)}
         sys.stdout.reconfigure(encoding="utf-8")
         print(json.dumps({"ok": res.pop("ok", True), **res}, ensure_ascii=False))
+    elif what == "version":
+        from app import update
+        print(json.dumps(update.check(now="--now" in sys.argv), ensure_ascii=False))
     elif what == "boards":
         from app import feeds
         rows = feeds.state()

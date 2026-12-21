@@ -79,7 +79,7 @@ function nav() {
 function go(v, tab) { view = v; if (tab) ui.tab = tab; location.hash = v === "profile" ? v + "/" + ui.tab : v; window.scrollTo(0, 0); render(); }
 window.addEventListener("hashchange", () => { const [v, t] = location.hash.slice(1).split("/"); if (v && (v !== view || (t && t !== ui.tab))) { view = v; if (t) ui.tab = t; render(); } });
 
-async function refresh() { S = await api("summary"); nav(); }
+async function refresh() { S = await api("summary"); nav(); if (S.update) $("theme").title = `Light or dark · version ${S.update.version}`; }
 const DRAW = { autopilot: vAutopilot, today: vToday, shortlist: vShortlist, pipeline: vPipeline, judge: vJudge, passed: vPassed, sources: vSources, profile: vProfile };
 async function render() {
   try {
@@ -226,6 +226,9 @@ const writeBtn = (p, label) => { const w = (S.writing || {})[p.id]; return w ? s
 
 async function vToday() {
   const c = S.counts, out = [h("h1", {}, hello())];
+  if (S.update && S.update.new) out.push(h("div", { class: "card flex", style: "gap:12px;margin-bottom:16px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" }, h("b", {}, "A new version is out"), h("div", { class: "small ink2" }, S.update.say + " Your data stays as it is.")),
+    S.update.how === "git" ? button("Update now", async () => { const r = await api("update", "POST"); toast(r.say); setTimeout(() => location.reload(), 6000); }, "primary")
+      : h("a", { class: "btn primary", href: S.update.download, target: "_blank", rel: "noopener" }, "Download it")));
   const left = S.setup_to_do;
   if (left.length || S.proposals.length) {
     const steps = [["about", "About you", "Give it your CV, letters you wrote, or a few notes. It drafts your profile; you correct it."],
