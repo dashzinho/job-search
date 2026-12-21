@@ -31,11 +31,11 @@ person unless they switched auto.accounts on. A check that asks who is there (a 
 import datetime as dt, json, os, random, re, subprocess, sys, time
 from types import SimpleNamespace as NS
 
-from . import ai, autofill, core as C, log, vault
+from . import ai, autofill, core as C, feeds, log, vault
 
 TRIED = C.data("auto.json")
 LOCK = C.data("auto.lock")
-NEVER = r"linkedin\.|indeed\.|xing\.|glassdoor\.|efinancialcareers\.|stepstone\.|monster\.|jobs\.ch|jobup\.ch"
+NEVER = r"linkedin\.|indeed\.|xing\.|glassdoor\.|stepstone\.|monster\.|" + feeds.HOSTS      # a board's own way to apply is never taken by a program
 WORKER = os.path.join(C.DIR, "formfill.py")
 
 

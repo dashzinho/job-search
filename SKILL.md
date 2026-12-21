@@ -84,9 +84,9 @@ rubric back. Until `setup` says it is set up, do not search or judge.
 
 ## The flow: find everything, filter, rank
 
-0. Find: `jobs.py search` reads the finance job board (eFinancialCareers) whole for their country and asks jobs.ch /
-   jobup.ch (Switzerland) search by search; `--region rest` asks jobs.ch for the whole country instead of the
-   profile's home places; `--query "..."` one search. Titles plainly outside the criteria (`not`, `not_companies`,
+0. Find: `jobs.py search` reads every built-in job board that is on for their country (`jobs.py boards` lists them;
+   the switches and keys are theirs, under Sources); `--source NAME` one board alone; `--region rest` the places of
+   `search_places_rest` instead of the home ones; `--query "..."` one search. Titles plainly outside the criteria (`not`, `not_companies`,
    nothing of `title_any`) are passed over at once, with the reason. It saves as it goes and takes several minutes:
    run it in the background if you can. (They can start the same search with the button in the app.) LinkedIn: the
    section below. Each posting keeps how one applies to it.

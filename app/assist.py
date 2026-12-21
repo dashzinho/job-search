@@ -242,7 +242,6 @@ else, no code fence, with exactly these keys:
  "country": {"name": "...", "code": "XX"}, "places": ["..."], "regions": [], "search_places": ["..."],
  "searches": ["..."], "linkedin_searches": ["..."], "linkedin_places": ["City, Country"],
  "title_any": ["..."], "not": ["..."], "not_companies": ["..."], "languages": ["en"],
- "sources": {"efinancialcareers": true|false, "jobs_ch": true|false},
  "questions": ["..."]}
 
 rubric: three to five dimensions of what makes a role good FOR THIS PERSON, drawn from their goal (the kind of work,
@@ -267,7 +266,6 @@ not: words that rule a title out at once (levels far too junior or senior for th
   own field or where they work (for a nurse, "médecin" would throw out every "service de médecine": write
   "médecin " or leave it out), and no short abbreviation that could stand in a title they want.
 not_companies: their current employer (from the facts), and employers they said they do not want.
-sources: efinancialcareers only if they look in finance; jobs_ch only if the country is Switzerland.
 questions: at most five short questions where their goal leaves something open that changes the search
   (salary floor, remote or not, how far they would move).
 
@@ -295,8 +293,6 @@ def draft_criteria(goal="", note=lambda **k: None):
     out["experience"], out["location_rule"] = str(d.get("experience") or ""), str(d.get("location_rule") or "")
     country = d.get("country") if isinstance(d.get("country"), dict) else {}
     out["country"] = {"name": str(country.get("name") or ""), "code": str(country.get("code") or "").upper()[:2]}
-    src = d.get("sources") if isinstance(d.get("sources"), dict) else {}
-    out["sources"] = {"efinancialcareers": bool(src.get("efinancialcareers")), "jobs_ch": bool(src.get("jobs_ch")) and out["country"]["code"] == "CH"}
     try:
         out["min_fit"] = max(0, min(100, int(d.get("min_fit", 70))))
     except (TypeError, ValueError):
@@ -349,7 +345,7 @@ def accept_profile(body=None):
 
 
 CRITERIA_KEYS = ("goal", "rubric", "min_fit", "exclude", "experience", "location_rule", "country", "places", "regions", "search_places", "searches", "linkedin_searches",
-                 "linkedin_places", "title_any", "not", "not_companies", "languages", "sources")
+                 "linkedin_places", "title_any", "not", "not_companies", "languages")          # not "sources": the boards follow the country by themselves, and the switches are theirs
 
 
 def accept_criteria(body=None):

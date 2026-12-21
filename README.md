@@ -119,8 +119,19 @@ Where it looks is yours too. Ask it to "find places to look" (in the conversatio
 the job boards of your country and field and the employers that hire people like you, tries each one, and keeps
 those it can read by itself: employers' own job boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
 Recruitee, Personio, Workday) anywhere in the world, and job boards whose pages can be read plainly. Boards that
-only open in a browser are saved for your agent (Claude Code, Codex) to read, as is LinkedIn. Built in besides:
-eFinancialCareers (finance, any country) and jobs.ch / jobup.ch (Switzerland).
+only open in a browser are saved for your agent (Claude Code, Codex) to read, as is LinkedIn.
+
+Built in besides, switched on by themselves for the country you look in (you can switch each one off under Sources):
+
+| Board | Where | Note |
+|---|---|---|
+| jobs.ch / jobup.ch | Switzerland | |
+| Bundesagentur für Arbeit, Arbeitnow | Germany | |
+| eFinancialCareers | any country | when you look in finance |
+| Himalayas | any country | work from home, when your search says remote |
+| Adzuna | 19 countries, the UK, the US and France among them | needs a free key of yours |
+
+A new board is one small file in `app/feeds/`.
 
 ## What it will not do
 

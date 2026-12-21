@@ -87,6 +87,10 @@ if __name__ == "__main__":
             res = {"ok": False, "error": str(ex)}
         sys.stdout.reconfigure(encoding="utf-8")
         print(json.dumps({"ok": res.pop("ok", True), **res}, ensure_ascii=False))
+    elif what == "boards":
+        from app import feeds
+        rows = feeds.state()
+        print(json.dumps({"boards": rows, "say": "Read on every search: " + (", ".join(r["label"] for r in rows if r["on"]) or "none") + ". The switches and keys are the person's, under Sources."}, ensure_ascii=False))
     elif what == "auto":
         from app import autopilot
         autopilot.main(sys.argv[2:])

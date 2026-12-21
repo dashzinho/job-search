@@ -35,7 +35,7 @@ How it is laid out. Each file says at its top what it is for; a file uses only t
 - `store.py` the postings on disk. Read, change, save: only what you changed is written, so two programs can work at once.
 - `log.py` what went wrong, in `.job-search/logs/app.log`. An `except` that lets the app go on calls `log.caught(...)`.
 - `base.py` where their data is and how it is read; then `postings.py` (coming in, being judged), `checks.py` (nothing
-  invented), `search.py`, `boards.py`, `documents.py`, `applying.py`, `tracking.py`, `page.py`.
+  invented), `search.py`, `feeds/` (the job boards built in: one file each, picked by the person's country), `boards.py` (their own sites), `documents.py`, `applying.py`, `tracking.py`, `page.py`.
 - `core.py` the front door to all of these (`core.find`, `core.cmd_search`, ...) and the command line.
 - `ai.py` the only file that knows which AI is asked, and how. A new one is a row in `PROVIDERS`; everything else calls `ai.ask`.
 - `work.py` everything done in the background. Start nothing long in a thread of your own.

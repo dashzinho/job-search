@@ -9,13 +9,13 @@ Only public lists are read (no account, no browser), a handful of requests per e
 employer is remembered for a month."""
 import re, time, urllib.error
 
-from . import ats, core as C
+from . import ats, core as C, feeds
 
 KNOWN = C.data("employers.json")
 BOARDS = [("greenhouse", "https://boards.greenhouse.io/{}"), ("lever", "https://jobs.lever.co/{}"), ("ashby", "https://jobs.ashbyhq.com/{}"),
           ("smartrecruiters", "https://careers.smartrecruiters.com/{}"), ("workable", "https://apply.workable.com/{}"),
           ("recruitee", "https://{}.recruitee.com"), ("personio", "https://{}.jobs.personio.de"), ("personio", "https://{}.jobs.personio.com")]
-ON_A_BOARD = r"linkedin\.|indeed\.|xing\.|efinancialcareers\.|jobs\.ch|jobup\.ch|stepstone\.|monster\.|glassdoor\."
+ON_A_BOARD = r"linkedin\.|indeed\.|xing\.|stepstone\.|monster\.|glassdoor\.|" + feeds.HOSTS
 
 
 def slugs(company):

@@ -37,15 +37,11 @@
     "cities or regions a posting may be in"
   ],
   "search_places": [
-    "cities jobs.ch is asked for (Switzerland only); empty = the whole country"
+    "cities the boards are asked for, one search each; empty = the whole country"
   ],
   "search_places_rest": [
     ""
   ],
-  "sources": {
-    "efinancialcareers": true,
-    "jobs_ch": true
-  },
   "linkedin_places": [
     "City, Country"
   ],

@@ -41,7 +41,8 @@ from .postings import (plainly_not, sweep, key_of, FIRM_WORDS, firm, bare, same_
     cmd_judge, cmd_rejudge)
 from .checks import (STOP, COMMON_CAPS, corpus_of, TELL, MONTHS, LETTER_WORD, language_of, date_in, GERMAN, german, special_tokens, supported,
     unsupported, words, title_words, names_target, check_cv, check_letter)
-from .search import (FEED, UA, feed, feed_text, plain, EFC, keep_new, PROGRESS, progress, cmd_search)
+from .search import (UA, feed, feed_text, plain, keep_new, PROGRESS, progress)
+from .feeds import (cmd_search)
 from .boards import (slug_of, board_of, board_notes, postings_in, links_in, posting_of, LINKS_A_READ, in_reach, site_postings, take_in, cmd_board)
 from .documents import (cmd_tailor, preview, jobs_folder, documents_folder, documents)
 from .applying import (RULE, ACCOUNTS, SITES, FAMILIES, gate, host_of, family_of, notes_of, rule_now, rule_here, cmd_allow, RULES_OF_THE_FORM,
@@ -72,8 +73,8 @@ def main():
     p = sub.add_parser("board"); p.add_argument("what", choices=["list", "add", "read", "sift", "take", "learn", "remove"]); p.add_argument("name", nargs="?", default="")
     p.add_argument("--url", default=""); p.add_argument("--file", default="")
     p = sub.add_parser("tailor"); p.add_argument("id"); p.add_argument("--cv", required=True); p.add_argument("--letter", required=True)
-    p = sub.add_parser("search"); p.add_argument("--query", default=""); p.add_argument("--region", default="", help="rest = the whole of Switzerland in one pass (jobs.ch); the finance board is always the whole country")
-    p.add_argument("--source", default="", help="jobs.ch or efc (eFinancialCareers) alone; default both"); p.add_argument("--days", type=int, default=0)
+    p = sub.add_parser("search"); p.add_argument("--query", default=""); p.add_argument("--region", default="", help="rest = the places of search_places_rest instead of search_places")
+    p.add_argument("--source", default="", help="one board alone, by its name (python jobs.py boards); default every board that is on"); p.add_argument("--days", type=int, default=0)
     p = sub.add_parser("show"); p.add_argument("id")
     p = sub.add_parser("allow"); p.add_argument("what", choices=["rule", "status", "stop", "accounts", "answers"]); p.add_argument("--off", action="store_true"); p.add_argument("--a-day", type=int, default=3); p.add_argument("--until", default=""); p.add_argument("--confirm", default="")
     p = sub.add_parser("apply"); p.add_argument("id", nargs="?", default=""); p.add_argument("--ask", action="store_true"); p.add_argument("--confirm", default="")

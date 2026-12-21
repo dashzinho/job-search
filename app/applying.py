@@ -5,6 +5,7 @@ from .base import (ANSWERS, BOARDS, DIR, HOST, PROFILE, PROJECTS, Refused, crite
     save_ledger, wj)
 from .postings import (rubric)
 from .documents import (documents, jobs_folder)
+from . import feeds
 
 
 # Who may send an application: he, by a standing rule he said yes to (so many a day, until a day), or by a yes to one
@@ -318,8 +319,8 @@ def how_of(e, accounts=None):
         return 0, "LinkedIn Easy Apply"
     if m == "efinancialcareers":
         return 1, "on eFinancialCareers (one account there serves all)"
-    if not url or re.search(r"linkedin\.com|efinancialcareers\.", url):
-        url = e.get("url") if e.get("source") not in ("linkedin", "efinancialcareers", "jobs.ch") else ""
+    if not url or re.search(r"linkedin\.com|" + feeds.HOSTS, url):
+        url = e.get("url") if not re.search(r"linkedin\.com|" + feeds.HOSTS, e.get("url") or "") else ""
     if not url:
         return 2, "employer's site (not opened yet)"
     host = host_of(url)

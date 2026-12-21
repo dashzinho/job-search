@@ -120,7 +120,7 @@ class Drafts(WithModel):
                     "min_fit": 65, "exclude": ["consulting firms"], "country": {"name": "Portugal", "code": "pt"}, "places": ["Lisbon"], "searches": ["Product Manager"],
                     "title_any": ["product"], "not": ["senior"], "not_companies": ["Northwind"], "sources": {"efinancialcareers": False, "jobs_ch": True}, "questions": []})
         r = A.draft_criteria("I want a product manager job at a software company in Lisbon, nothing senior, no consulting firms.")
-        self.assertEqual(r["sources"], {"efinancialcareers": False, "jobs_ch": False})          # jobs.ch is Switzerland only
+        self.assertNotIn("sources", r)                  # the boards follow the country by themselves; the switches are the person's
         self.assertEqual(C.criteria()["goal"], CRITERIA["goal"])        # not kept yet
         A.accept_criteria()
         c = C.criteria()

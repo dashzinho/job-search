@@ -14,7 +14,7 @@ import json, mimetypes, os, re, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
-from . import ai, assist as A, core as C, flow as F, geo as G, interview as I, log, sources as SRC, work, writer as W
+from . import ai, assist as A, core as C, feeds, flow as F, geo as G, interview as I, log, sources as SRC, work, writer as W
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
@@ -242,7 +242,7 @@ def api(method, path, q, body):
             return {"materials": A.index(), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
                     "proposals": {k: A.proposal(k) for k in ("profile", "criteria")}, "writer": ai.name()}
         if a == "sites":
-            return {**C.cmd_board(NS(what="list", name="", url="", file="")), "looking": W.STATE.get("sources"), "suggested": SRC.last()}
+            return {**C.cmd_board(NS(what="list", name="", url="", file="")), "looking": W.STATE.get("sources"), "suggested": SRC.last(), "boards": feeds.state(), "country": feeds.land(C.criteria())}
         if a == "accounts":
             return {"accounts": C.rj(C.ACCOUNTS, [])}
         if a == "search":
@@ -380,6 +380,8 @@ def api(method, path, q, body):
             if body.get("question"):
                 return C.cmd_answers(NS(what="set-question", key=body["question"], value=[str(body.get("value") or "")], posting=""))
             return C.cmd_answers(NS(what="set", key=body.get("key"), value=[str(body.get("value") or "")], posting=""))
+        if a == "sources" and len(seg) == 2 and seg[1] == "key" and method == "POST":        # a free key for a built-in board, pasted by the person
+            return {"boards": feeds.set_key(body.get("name") or "", body.get("key"), forget=body.get("forget") is True)}
         if a == "sources" and len(seg) == 2 and seg[1] == "suggest" and method == "POST":     # boards and employers that fit them, each one tried
             return SRC.start(LOCK)
         if a == "sites" and method == "POST" and len(seg) == 1:
