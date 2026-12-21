@@ -22,4 +22,5 @@ jobs:
           PYTHONUTF8: "1"
         run: python -m unittest discover tests -v
       - name: The page's script
-        run: node --check app/static/app.js
+        shell: bash
+        run: for f in app/static/js/*.js; do node --check "$f"; done

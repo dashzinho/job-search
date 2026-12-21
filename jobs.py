@@ -22,7 +22,8 @@ def running(core):
     if not url:
         return None
     try:
-        with urllib.request.urlopen(url + "api/ping", timeout=2) as r:       # this app, on this data (not another copy on the same port)
+        from app import server
+        with urllib.request.urlopen(urllib.request.Request(url + "api/ping", headers={"X-Jobs-Token": server.token()}), timeout=2) as r:       # this app, on this data (not another copy on the same port)
             return url if os.path.normcase(json.loads(r.read()).get("home") or "") == os.path.normcase(core.HOME) else None
     except Exception:
         return None
@@ -46,7 +47,8 @@ def app(argv):
         print(json.dumps({"ok": False, "error": "the app did not start: run `python jobs.py serve` to see why"}))
         sys.exit(1)
     if "--no-open" not in argv:
-        webbrowser.open(url)
+        from app import server
+        webbrowser.open(url + "?t=" + server.token())             # the page keeps the key as a cookie, and the address drops it
     print(json.dumps({"ok": True, "url": url, "started": started, "say": "The job search app is open." if "--no-open" not in argv else "The job search app is running."}))
 
 

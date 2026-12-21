@@ -226,7 +226,7 @@ class Api(unittest.TestCase):
         reset()
 
     def call(self, path, method="GET", body=None, headers=None):
-        h = {"X-Jobs": "1", "Content-Type": "application/json"} if headers is None else headers
+        h = {"X-Jobs-Token": S.token(), "Content-Type": "application/json"} if headers is None else headers
         req = urllib.request.Request(self.base + path, method=method, headers=h, data=None if method == "GET" else json.dumps(body or {}).encode())
         try:
             with urllib.request.urlopen(req, timeout=10) as r:
@@ -271,13 +271,22 @@ class Api(unittest.TestCase):
         r = self.call("/api/postings", "POST", {"title": "Nurse", "company": "Clinic"})[1]
         self.assertEqual(r["state"], "skipped")
 
-    def test_a_change_needs_the_header_or_the_page(self):
-        code, r = self.call("/api/postings", "POST", {"title": "Buyer", "company": "X"}, headers={"Content-Type": "application/json"})
-        self.assertEqual(code, 403)
-        code, r = self.call("/api/postings", "POST", {"title": "Buyer", "company": "X"}, headers={"Origin": "https://elsewhere.example"})
-        self.assertEqual(code, 403)
-        code, r = self.call("/api/postings", "POST", {"title": "Buyer", "company": "X"}, headers={"Origin": self.base})
-        self.assertEqual(code, 200)
+    def test_nothing_without_the_key(self):
+        for path, method in (("/api/postings", "POST"), ("/api/summary", "GET"), ("/api/ping", "GET"), ("/api/preview/cv", "GET")):
+            code, r = self.call(path, method, {"title": "Buyer", "company": "X"}, headers={"Content-Type": "application/json", "Origin": self.base})
+            self.assertEqual(code, 401, path)
+            self.assertEqual(self.call(path, method, {}, headers={"X-Jobs-Token": "x" * 32})[0], 401, path)
+        req = urllib.request.Request(self.base + "/?t=" + S.token())
+        opener = urllib.request.build_opener(type("Stay", (urllib.request.HTTPRedirectHandler,), {"redirect_request": lambda *a: None}))
+        try:
+            opener.open(req, timeout=10)
+        except urllib.error.HTTPError as ex:
+            self.assertEqual((ex.code, ex.headers["Location"]), (302, "/"))
+            jar = ex.headers["Set-Cookie"]
+        self.assertIn("HttpOnly", jar)
+        self.assertIn("SameSite=Strict", jar)
+        self.assertEqual(self.call("/api/summary", headers={"Cookie": jar.split(";")[0]})[0], 200)       # the page, with its cookie
+        self.assertEqual(self.call("/api/summary", headers={"Cookie": "jobs1=" + S.token().upper()})[0], 401)
 
     def test_another_host_name_is_refused(self):
         code, r = self.call("/api/summary", headers={"Host": "evil.example"})
@@ -315,7 +324,7 @@ class Api(unittest.TestCase):
         rows, e = C.find(pid)
         e["folder"] = folder
         C.save_ledger(rows)
-        with urllib.request.urlopen(f"{self.base}/api/file/{pid}/CV.pdf", timeout=10) as r:
+        with urllib.request.urlopen(urllib.request.Request(f"{self.base}/api/file/{pid}/CV.pdf", headers={"X-Jobs-Token": S.token()}), timeout=10) as r:
             self.assertEqual(r.read(), b"%PDF-1.4")
         for name in ("..%2Fsecret.txt", "..%5Csecret.txt", "nothing.pdf"):
             self.assertEqual(self.call(f"/api/file/{pid}/{name}")[0], 404, name)

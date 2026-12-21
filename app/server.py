@@ -3,14 +3,16 @@
     python jobs.py serve [--port N] [--no-open]      -> http://127.0.0.1:8770
 
 Everything the page does goes through /api, so anything else (an agent, a script) can do the same.
-Security: binds to 127.0.0.1 only; a request that changes something must come from this page or carry the header
-X-Jobs: 1 (a web page elsewhere cannot make the browser send that), and must name this host.
+Security: binds to 127.0.0.1 only and answers only a request that names this host. Everything under /api needs the
+app's key, kept in the file `token` in their data folder (only their own account can read it): the page has it as a
+cookie, given when the app is opened through `jobs.py app` or start.bat (the address carries it once); anything else
+sends it as the header X-Jobs-Token. So another account on the same computer, or a web page elsewhere, gets nothing.
 
 What only the person switches, here in their own page: the standing "send without asking" rule, whether the app may
 make accounts for them, whether a checked draft may go unread, and the mailbox it reads codes from (its password goes
 from the page straight to the keychain and is never given back). These calls are the page's; an agent working for the
 person never makes them (SKILL.md), and where a host program can check a spoken yes, it asks through that instead."""
-import json, mimetypes, os, re, subprocess, sys, threading, time, urllib.parse, webbrowser
+import hmac, json, mimetypes, os, re, secrets, subprocess, sys, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
@@ -431,11 +433,14 @@ class Handler(BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost")
 
-    def may_change(self):
-        if self.headers.get("X-Jobs") == "1":
-            return True
-        origin = self.headers.get("Origin") or ""
-        return bool(origin) and urllib.parse.urlparse(origin).hostname in ("127.0.0.1", "localhost")
+    def keyed(self):
+        """does it carry the app's key? (the page's cookie, or a program's header)"""
+        given = self.headers.get("X-Jobs-Token") or ""
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == cookie_name(self.server.server_address[1]):
+                given = given or v
+        return bool(given) and hmac.compare_digest(given.encode(), token().encode())
 
     def handle_any(self, method):
         u = urllib.parse.urlparse(self.path)
@@ -443,6 +448,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.local():
                 raise Bad("this app answers on 127.0.0.1 only", 403)
+            if u.path in ("/", "") and q.get("t"):                      # opened by jobs.py app: the key becomes the page's cookie, and leaves the address
+                if not hmac.compare_digest(q["t"].encode(), token().encode()):
+                    raise Bad("this address carries an old key: open the app with start.bat", 403)
+                self.send_response(302)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", f"{cookie_name(self.server.server_address[1])}={token()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if u.path.startswith("/api/") and not self.keyed():
+                if method != "GET":
+                    self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 22_000_000))
+                raise Bad("this page has no key to the app yet: open the app with start.bat (or python jobs.py app)", 401)
             if u.path.startswith("/api/preview/") and method == "GET":      # how their documents look, drawn from their facts
                 look = {k: q[k] for k in ("design", "accent") if q.get(k)}
                 return self.send(200, C.preview("letter" if "letter" in u.path else "cv", look), "application/pdf")
@@ -454,9 +472,7 @@ class Handler(BaseHTTPRequestHandler):
                     n = int(self.headers.get("Content-Length") or 0)
                     if n > 22_000_000:
                         raise Bad("too large", 413)
-                    raw = self.rfile.read(n) if n else b""              # read before anything is refused: else the other side sees a broken line, not the reason
-                    if not self.may_change():
-                        raise Bad("a change must come from the app's own page, or carry the header X-Jobs: 1", 403)
+                    raw = self.rfile.read(n) if n else b""
                     try:
                         body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
                     except ValueError:
@@ -510,6 +526,27 @@ class Handler(BaseHTTPRequestHandler):
 SERVER = {}
 
 
+def token():
+    """the app's key: made once, kept where only their own account can read it"""
+    path = C.data("token")
+    try:
+        with open(path, encoding="ascii") as f:
+            t = f.read().strip()
+        if len(t) >= 20:
+            return t
+    except OSError:
+        pass
+    t = secrets.token_urlsafe(24)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="ascii") as f:
+        f.write(t)
+    return t
+
+
+def cookie_name(port):
+    return f"jobs{port}"            # two copies of the app on two ports keep two keys
+
+
 def again():
     """the app, started again with its new code on the same address; this one makes room"""
     time.sleep(1)
@@ -561,7 +598,7 @@ def main(argv=()):
     C.wj(C.data("server.json"), {"url": url, "port": port, "pid": os.getpid(), "started": int(time.time())})
     print(f"Job search is running at {url}  (close this window to stop)", flush=True)
     if "--no-open" not in argv:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.6, lambda: webbrowser.open(url + "?t=" + token())).start()
     threading.Thread(target=every_day, args=(threading.Event(),), daemon=True).start()
     try:
         srv.serve_forever()

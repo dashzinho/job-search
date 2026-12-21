@@ -149,7 +149,7 @@ python jobs.py material add ~/cv.pdf        python jobs.py draft profile
 python jobs.py app
 ```
 
-The API, at `http://127.0.0.1:8770/api`. A request that changes something must carry the header `X-Jobs: 1`.
+The API, at `http://127.0.0.1:8770/api`. Every request carries the app's key as the header `X-Jobs-Token`: it is the file `token` in `.job-search`, which only your own account can read. The page gets it by itself when you open the app with `start.bat`.
 
 | | |
 |---|---|
