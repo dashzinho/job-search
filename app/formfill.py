@@ -13,15 +13,19 @@ How it behaves on someone else's site, on purpose:
   folder. Nothing about it is disguised: no altered fingerprint, no hidden automation flags, no proxies.
 - It fills only what a person could see and reach. A field hidden from people is a trap for programs and is never
   touched; that is the whole of "passing" one.
-- A check that asks who is there (CAPTCHA, "verify you are human"), a sign-in, a code sent by mail: it stops. In a
-  window the person can do that step themselves and it carries on; without a window it hands the posting to them.
+- A check that asks who is there (CAPTCHA, "verify you are human"): it stops. In a window the person can do that
+  step themselves and it carries on; without a window it hands the posting to them. It never tries one.
+- A sign-in, an account to make, a code sent by mail: the person's too, unless they let the app keep accounts for
+  them (JOB.accounts, from criteria.json auto.accounts). Then it makes the account with their e-mail and a password
+  of its own making that only the computer's keychain holds (vault.py), signs in with it from then on, and reads the
+  confirming mail itself when they set a mailbox up (mailbox.py). Never through "sign in with Google/LinkedIn".
 - It types and moves at a person's pace, one form at a time; autopilot.py keeps the number of forms a day small.
 
 It decides nothing about what is true: every value comes from autofill.decide, which only uses what the person gave."""
 import json, os, random, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import autofill as A      # noqa: E402
+from app import autofill as A, account as K, mailbox as M, vault as V      # noqa: E402
 
 SCAN = r"""
 () => {
@@ -135,7 +139,7 @@ SCAN = r"""
     const t = txt(el) || el.value || el.getAttribute('aria-label') || '';
     if (!t || t.length > 60 || !seen(el)) continue;
     const leads = el.tagName === 'A' && /\/apply\b|oneclick-ui|\/application\b|\/bewerb|\/postul|\/candidat/i.test(el.getAttribute('href') || '');
-    if (el.tagName === 'A' && !leads && !/apply|bewerb|postul|interested|application|reject|decline|ablehnen|refuser|necessary|notwendig|essential/i.test(t)) continue;
+    if (el.tagName === 'A' && !leads && !/apply|bewerb|postul|interested|application|reject|decline|ablehnen|refuser|necessary|notwendig|essential|account|sign ?up|sign ?in|log ?in|regist|konto|anmelden|compte|inscri|connexion|new user/i.test(t)) continue;
     el.setAttribute('data-jb', String(b));
     buttons.push({ n: b++, text: t, submit: (el.getAttribute('type') || '').toLowerCase() === 'submit', inform: !!el.closest('form'), off: !!el.disabled || el.getAttribute('aria-disabled') === 'true', leads });
   }
@@ -420,7 +424,143 @@ def reach(context, page, packet):
 
 def wall(form):
     """a sign-in or sign-up page stands where the form should be"""
-    return form.password and len(form.real) < 6
+    return form.password and (len(form.real) < 6 or len(K.passwords(form.fields)) >= 2)
+
+
+def newest(ctx, page):
+    return next((p for p in reversed(ctx.pages) if not p.is_closed()), page)
+
+
+def put(form, f, value):
+    loc = form.loc(f["n"])
+    loc.click(timeout=5000)
+    loc.fill(value)
+    return loc.input_value() == value
+
+
+def click(form, b):
+    form.frame.locator(f'[data-jb="{b["n"]}"]').click(timeout=8000)
+
+
+def by_mail(page, form, job, since, report):
+    """the code or the link the site mailed, read from the mailbox the person set up. Returns the page's form afterwards, or None."""
+    acc = job.get("accounts") or {}
+    if not acc.get("mail"):
+        return None
+    say("waiting for the site's confirmation mail")
+    hit = M.wait(job["home"], acc["mail"], job["packet"].get("host"), job["packet"].get("company"), since, int(acc.get("mail_seconds") or 150))
+    try:
+        if hit.get("link"):
+            page.goto(hit["link"], wait_until="domcontentloaded", timeout=45000)
+        elif hit.get("code"):
+            f, b = K.code_field(form.fields), K.press(form.buttons, K.VERIFY_BTN)
+            if not f:
+                return None
+            put(form, f, hit["code"])
+            nap(0.5, 1.2)
+            if b:
+                click(form, b)
+            else:
+                form.loc(f["n"]).press("Enter")
+        else:
+            return None
+    except Exception:
+        return None
+    settle(page, 1.5, 3.0)
+    report.setdefault("acct", {})["verified"] = True
+    return Form(page)
+
+
+def enter(ctx, page, form, job, report):
+    """A sign-in or sign-up page, when the person lets the app keep accounts for them: sign in with the kept password,
+    or make the account and keep its password. Returns (the form of the page after it, '') or (None, why it stays theirs)."""
+    acc, packet, home = job.get("accounts") or {}, job["packet"], job["home"]
+    host, login = packet.get("host") or "", acc.get("login") or ""
+    if not (acc and host and login and V.where()):
+        return None, ""
+    since, tried, made, checked = time.time(), False, False, False
+    mine = report.setdefault("acct", {"host": host, "login": login})
+    for _ in range(7):
+        if form.human:
+            return None, "the site asks who is there (a human check) on its sign-in page: that step is yours"
+        k = K.kind(form.fields, form.buttons, form.text)
+        if not k or (k == "verify" and checked):
+            return form, ""
+        secret = V.get(home, host)
+        try:
+            if k == "signin":
+                if secret and not tried:
+                    tried = True
+                    lf, pw = K.login_field(form.fields), K.passwords(form.fields)[0]
+                    b = K.press(form.buttons, K.SIGNIN_BTN, also=r"sign in|log ?in|anmelden|connexion|^(continue|next|weiter|submit)$")
+                    if not lf or not b:
+                        return None, "the sign-in page was not understood"
+                    put(form, lf, login); nap(0.3, 0.8)
+                    put(form, pw, secret); nap(0.4, 1.0)
+                    click(form, b)
+                    settle(page, 1.5, 3.0)
+                    page = newest(ctx, page)
+                    form = Form(page)
+                    if K.kind(form.fields, form.buttons, form.text) == "signin":
+                        return None, "the password the app keeps for this site was refused there: sign in once yourself in the window"
+                    mine["signed_in"] = True
+                    continue
+                if secret or acc.get("theirs"):
+                    return None, "your account on this site has its password with you, not with the app: sign in once yourself in the window"
+                b = K.to_signup(form.buttons)
+                if not b:
+                    return None, "the site wants an account and no way to make one was found on its sign-in page"
+                click(form, b)
+                settle(page, 1.2, 2.5)
+                page = newest(ctx, page)
+                nxt = Form(page)
+                if K.kind(nxt.fields, nxt.buttons, nxt.text) == "signin" and len(nxt.fields) == len(form.fields):
+                    return None, "the site wants an account and the way to make one did not open"
+                form = nxt
+                continue
+            if k == "signup":
+                if made:
+                    word = "; ".join(form.errors)[:200]
+                    return None, "the site did not take the new account" + (": " + word if word else "")
+                form, asks = fill(form, packet, report)             # their name, their e-mail and what else it asks, from their facts
+                report["asked"] = [x for x in report["asked"] if not re.search(r"password|passwort|kennwort|mot de passe", A.fold(x["field"]))]
+                asks = [q for q in asks if not K.own_ask(q)]
+                if asks:
+                    return None, "making the account asks what only you can answer: " + "; ".join(q["question"] for q in asks)[:240]
+                secret = secret or V.new_password()
+                if not V.put(home, host, secret):
+                    return None, "this computer has no keychain to keep a password in"
+                lf = K.login_field(form.fields)
+                if lf and not (lf.get("value") or "").strip():
+                    put(form, lf, login)
+                for pw in K.passwords(form.fields):
+                    put(form, pw, secret); nap(0.3, 0.8)
+                for c in K.consents(form.fields):
+                    tick(form, c["n"])
+                b = K.press(form.buttons, K.MAKE_BTN, also=K.SIGNUP_WORDS)
+                if not b:
+                    return None, "the page to make an account has no button that was understood"
+                nap(0.5, 1.2)
+                click(form, b)
+                settle(page, 2.0, 4.0)
+                made, mine["made"] = True, True
+                page = newest(ctx, page)
+                form = Form(page)
+                if re.search(K.EXISTS, form.text) and K.kind(form.fields, form.buttons, form.text) in ("signup", "signin"):
+                    V.forget(home, host)
+                    mine.pop("made", None)
+                    return None, "an account with your e-mail already exists on this site and its password is not with the app: sign in once yourself in the window"
+                continue
+            if k == "verify":
+                checked = True
+                got = by_mail(page, form, job, since, report)
+                if got is None:
+                    return None, "the site sent a code or a link to your e-mail and waits for it" + ("" if acc.get("mail") else " (no mailbox is set up for the app to read it)")
+                page, form = newest(ctx, page), got
+                continue
+        except Exception as ex:
+            return None, "the account step broke: " + str(ex).split("\n")[0][:160]
+    return None, "the sign-in did not come to an end"
 
 
 def theirs(page, form, headed, minutes=8):
@@ -545,10 +685,20 @@ def run(job):
             for _ in range(3):                                      # a check, then a sign-in: each is theirs, and after each the form is looked for again
                 if not (form.human or wall(form)):
                     break
-                check = form.human
+                check, word = form.human, ""
+                if not check and job.get("accounts") and mode != "check":
+                    got, word = enter(ctx, page, form, job, report)
+                    if got is not None:                             # signed in: back to the posting, where the form now opens
+                        page = newest(ctx, page)
+                        page, form, why = reach(ctx, page, packet)
+                        if why:
+                            return out("closed" if why == "closed" else "failed", why="the posting is no longer open" if why == "closed" else why, at=page.url)
+                        continue
+                if not check and job.get("accounts") and mode == "check":
+                    return out("checked", questions=[], has_send=True, widget=False, behind_account=True, at=page.url)
                 if theirs(page, form, headed and mode != "check") is None:
-                    return out("needs_him", why="the site asks who is there (a human check) before the form: that step is yours" if check else "the site wants a sign-in or an account before the form", at="" if page.is_closed() else page.url, account=not check)
-                page = next((p for p in reversed(ctx.pages) if not p.is_closed()), page)
+                    return out("needs_him", why="the site asks who is there (a human check) before the form: that step is yours" if check else word or "the site wants a sign-in or an account before the form", at="" if page.is_closed() else page.url, account=not check)
+                page = newest(ctx, page)
                 page, form, why = seek(ctx, page)
                 if why:
                     return out("closed" if why == "closed" else "failed", why="the posting is no longer open" if why == "closed" else why, at=page.url)
@@ -579,10 +729,15 @@ def run(job):
                 settle(page, 1.0, 2.0)
                 new = Form(page)
                 if new.human or wall(new):                          # in the middle of the form: theirs too
-                    check = new.human
-                    new = theirs(page, new, headed)
+                    check, word, was = new.human, "", new
+                    new = None
+                    if not check and job.get("accounts"):
+                        new, word = enter(ctx, page, was, job, report)
+                        page = newest(ctx, page)
                     if new is None:
-                        return out("needs_him", why="a human check came up in the middle of the form" if check else "the site wants a sign-in in the middle of the form", at="" if page.is_closed() else page.url, account=not check)
+                        new = theirs(page, was, headed)
+                    if new is None:
+                        return out("needs_him", why="a human check came up in the middle of the form" if check else word or "the site wants a sign-in in the middle of the form", at="" if page.is_closed() else page.url, account=not check)
                 if new.invalid or (new.errors and {f["n"] for f in new.fields} == {f["n"] for f in form.fields} and new.text[:400] == form.text[:400]):
                     why = "the form refused a page: " + ("; ".join(new.errors)[:240] or "fields marked as wrong")
                     pic = shot(page, job["shots"], "form-refused.png")
@@ -617,8 +772,11 @@ def run(job):
                     return out("sent", by="him", proof=word, at=page.url, shot=shot(page, job["shots"], "form-sent.png"))
                 return out("filled", why="the form was filled and left to you; no confirming page was seen" + (" (the window was closed)" if how == "gone" else ""), at="" if page.is_closed() else page.url, shot=pic)
             nap(0.8, 2.0)
+            pressed = time.time()
             send.click(timeout=8000)
             how, word = outcome(page, 45, before, headed)
+            if how == "code" and by_mail(page, Form(page), job, pressed, report) is not None:      # the site mailed a code to confirm the application
+                how, word = outcome(page, 45, before, headed)
             after = shot(page, job["shots"], "form-sent.png" if how == "sent" else "form-after-send.png")
             if how == "sent":
                 return out("sent", by="auto", proof=word, at=page.url, shot=after)

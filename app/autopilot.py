@@ -10,18 +10,28 @@
                                    and which questions only the person can answer (asked once, used on every later form)
     python jobs.py auto queue [--limit N]   every ready posting the standing rule covers, one after the other, slowly
     python jobs.py auto status     what ran, what is left today
+    python jobs.py auto run [--limit N]     everything that needs nobody, in one go (for a nightly run): the employers' own forms
+                                   found, the forms read, written answers drafted, and what the standing rule covers sent
+    python jobs.py auto last       what the last such round did, and what it left for the person
+    python jobs.py auto mail HOST USER      the mailbox confirmation codes are read from (IMAP, read-only). Its password is
+                                   typed by the person themselves: `jobs.py auto mail password` at a terminal, or in the app
+
+What the person can switch on, in the app (Autopilot, "How much it does alone") and nowhere else; an agent never sets these:
+    auto.accounts   the app makes the account a career site wants, with their e-mail and a password of its own making kept by
+                    the computer's keychain, accepts that site's terms for them, and signs in from then on (account.py)
+    auto.answers    "checked": an answer drafted from their facts that passed the check goes into a form unread
 
 This file decides whether a form may be sent and keeps the books; the browser is formfill.py, run as its own program,
 which knows nothing of rules and only does the mode it is given. The pace is kept small on purpose (criteria.json `auto`:
 a_day 6, per_site_a_day 2, gap_minutes 4): few forms, far apart, is what keeps an applicant welcome.
 
 Never automated: LinkedIn, Indeed, Xing and the job boards themselves (their terms forbid it and the person's account
-there matters more than one application), and sites that want an account first (Workday and the like): those stay
-with the person and their agent."""
+there matters more than one application). A site that wants an account first (Workday and the like) stays with the
+person unless they switched auto.accounts on. A check that asks who is there (a CAPTCHA) is always theirs."""
 import datetime as dt, json, os, random, re, subprocess, sys, time
 from types import SimpleNamespace as NS
 
-from . import autofill, core as C
+from . import autofill, core as C, vault
 
 LOG = C.data("auto.json")
 LOCK = C.data("auto.lock")
@@ -32,7 +42,57 @@ WORKER = os.path.join(C.DIR, "formfill.py")
 def limits():
     a = C.criteria().get("auto") or {}
     num = lambda k, d, lo, hi: max(lo, min(hi, int(a.get(k, d) or d)))
-    return {"a_day": num("a_day", 6, 1, 15), "per_site_a_day": num("per_site_a_day", 2, 1, 5), "gap_minutes": num("gap_minutes", 4, 1, 120), "headless": a.get("headless", True) is not False}
+    return {"a_day": num("a_day", 6, 1, 15), "per_site_a_day": num("per_site_a_day", 2, 1, 5), "gap_minutes": num("gap_minutes", 4, 1, 120), "headless": a.get("headless", True) is not False,
+            "accounts": a.get("accounts") is True and bool(vault.where()), "answers": "checked" if a.get("answers") == "checked" else "ask"}
+
+
+def mail():
+    """the mailbox confirmation codes are read from, when the person set one up: {host, user, port?} or None"""
+    m = C.criteria().get("mail") or {}
+    return {k: m[k] for k in ("host", "user", "port", "folder", "file") if m.get(k)} if m.get("host") and m.get("user") and vault.get(C.HOME, "mail") else None
+
+
+def alone():
+    """what the person switched on, in words, for the page and for an agent that asks"""
+    L, m = limits(), C.criteria().get("mail") or {}
+    return {"accounts": L["accounts"], "answers": L["answers"], "keychain": vault.where() or None,
+            "mail": {"host": m.get("host"), "user": m.get("user"), "ready": bool(mail())} if m.get("host") else None}
+
+
+def set_alone(what, value):
+    """the person's own switch (the app's page calls this; the command line does not offer it)"""
+    c = C.criteria()
+    a = dict(c.get("auto") or {})
+    if what == "accounts":
+        if value and not vault.where():
+            raise C.Refused("this computer has no keychain to keep the passwords in: python -m pip install keyring gives it one")
+        a["accounts"] = bool(value)
+    elif what == "answers":
+        a["answers"] = "checked" if value in (True, "checked") else "ask"
+    else:
+        raise C.Refused("no such switch")
+    c["auto"] = a
+    C.wj(C.prof("criteria.json"), c)
+    return alone()
+
+
+def set_mail(host, user, secret=None, port=None):
+    c = C.criteria()
+    if not host:
+        c.pop("mail", None)
+        vault.forget(C.HOME, "mail")
+        C.wj(C.prof("criteria.json"), c)
+        return {**alone(), "say": "The app reads no mailbox any more."}
+    if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", str(host).strip().lower()) or "@" not in str(user):
+        raise C.Refused("the mail server's name (imap.gmail.com, outlook.office365.com ...) and your e-mail address")
+    c["mail"] = {"host": host.strip().lower(), "user": user.strip(), **({"port": int(port)} if port else {})}
+    C.wj(C.prof("criteria.json"), c)
+    if secret:
+        if not vault.put(C.HOME, "mail", secret):
+            raise C.Refused("this computer has no keychain to keep the password in: python -m pip install keyring gives it one")
+    from . import mailbox
+    why = mailbox.ready(C.HOME, c["mail"])
+    return {**alone(), "ok": not why, "say": why or "The mailbox opens. Confirmation codes are read from it, and nothing else."}
 
 
 def log():
@@ -64,7 +124,7 @@ def can(packet, window=False):
         return "it has no address to apply at"
     if re.search(NEVER, packet.get("host") or "") or fam == "linkedin":
         return "applications on a job board or a network (LinkedIn and the like) are never automated: their terms forbid it, and your account there matters more than one application. Use the employer's own site when the posting has one."
-    if fam in C.ACCOUNT and not packet.get("account_here") and not window:
+    if fam in C.ACCOUNT and not packet.get("account_here") and not window and not limits()["accounts"]:
         return f"this site ({fam}) wants an account of yours first: jobs.py auto ID --show opens it in a window where they sign in or make it themselves, and the form is filled from there on"
     return ""
 
@@ -159,7 +219,7 @@ def still_open(e, packet=None):
     return out
 
 
-def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=True, minutes=20):
+def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=True, minutes=20, _redo=False):
     """one posting through its form. Returns what happened, in words the person can be told."""
     packet = C.cmd_apply(NS(id=jid, confirm="", ask=False))
     if packet.get("none"):
@@ -178,9 +238,9 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
     may = bool(packet.get("may_send")) or (yes and alone)
     mode = "dry" if dry else "send" if may else "review" if review else "dry"
     drafts = packet.pop("form_drafts", None) or {}
-    if mode == "review":                                                    # they read the whole form in the window before they send it: a checked draft may stand there
-        packet["form_answers"] = {**drafts, **(packet.get("form_answers") or {})}
     L = limits()
+    if mode == "review" or (mode == "send" and L["answers"] == "checked"):  # they read the whole form in the window before they send it, or they said a checked draft may go unread
+        packet["form_answers"] = {**drafts, **(packet.get("form_answers") or {})}
     headless = False if mode == "review" else (not show if show is not None else L["headless"])
     left, never = pace(packet["host"], mode == "send")
     if never:
@@ -190,9 +250,25 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
             raise C.Refused(f"this site was opened a moment ago: again in {left // 60 + 1} minutes (--wait waits here). Forms far apart is what keeps you welcome there.")
         time.sleep(left + random.uniform(2, 20))
     job = {"packet": packet, "mode": mode, "headless": headless, "home": C.HOME, "shots": e.get("folder") or C.data("auto"), "wait_minutes": minutes}
-    r = worker(job, (minutes + 12) * 60 if mode == "review" else 600)
+    if L["accounts"] and mode in ("send", "review") and packet.get("him", {}).get("email"):
+        acct = packet.get("account_here") or {}
+        job["accounts"] = {"login": acct.get("login") or packet["him"]["email"], "mail": mail(), "theirs": bool(acct) and not vault.get(C.HOME, packet["host"])}
+    r = worker(job, (minutes + 12) * 60 if mode == "review" else 900 if job.get("accounts") else 600)
     res, word = r.get("result"), r.get("why") or ""
     note(packet["host"], jid, mode, res)
+    made = r.get("acct") or {}
+    if made.get("made"):                                                    # an account now exists there: where, which login, and that the keychain has its password. Never the password.
+        C.cmd_account(NS(site=packet["host"], company=e["company"], login=made.get("login") or "", password_kept="kept by the app in " + (vault.where() or "the keychain"),
+                         made_by="the app", verified=bool(made.get("verified")), sign_in=""))
+    if res == "asks" and not _redo and L["answers"] == "checked" and mode == "send" and W_agent():
+        from . import essays                                                # what it asks in writing: drafted from their facts, checked, and the form tried once more
+        asked(jid, r.get("questions") or [])
+        if any(essays.writable(q) for q in r.get("questions") or []) and not any(q.get("theirs") for q in r.get("questions") or []):
+            try:
+                essays.draft(jid)
+                return one(jid, dry=dry, show=show, yes=yes, wait=True, again=again, review=review, minutes=minutes, _redo=True)
+            except C.Refused:
+                pass
     base = {"id": jid, "title": e["title"], "company": e["company"], "result": res, "mode": mode, "filled": len(r.get("filled") or []), "left_empty": [x["field"] for x in r.get("left") or []][:12],
             "never_touched": r.get("traps") or 0, "picture": r.get("shot") or None, "at": r.get("at") or None}
     if res == "sent":
@@ -324,6 +400,9 @@ def stage_of(e, accounts=None):
     if not e.get("form_checked") and not e.get("form_questions"):
         return "to_check", "its form has not been looked at yet" if a.get("result") != "failed" else "its form was not understood: " + (a.get("why") or "")
     left = still_open(e)
+    if left and limits()["answers"] == "checked":                 # a draft that passed its check goes unread, by their own switch
+        ok = {q for q, d in (e.get("form_drafts") or {}).items() if isinstance(d, dict) and d.get("text") and not d.get("problems")}
+        left = [q for q in left if q.get("theirs") or q["question"] not in ok]
     if left:
         drafts = e.get("form_drafts") or {}
         n = sum(1 for q in left if q["question"] in drafts)
@@ -346,7 +425,7 @@ def board():
     L, today = limits(), dt.date.today().isoformat()
     sent = sum(1 for x in log() if x.get("day") == today and x.get("mode") == "send" and x.get("result") in ("sent", "unsure"))
     return {"postings": rows, "counts": {k: sum(1 for r in rows if r["stage"] == k) for k in ("documents", "to_check", "questions", "go", "needs_you", "by_hand")},
-            "limits": L, "sent_today": sent, "rule": C.rule_now(), "busy": locked()}
+            "limits": L, "alone": alone(), "sent_today": sent, "rule": C.rule_now(), "busy": locked()}
 
 
 def prepare(limit=8, note=lambda **k: None, lock=None):
@@ -371,13 +450,41 @@ def prepare(limit=8, note=lambda **k: None, lock=None):
                    + (f" {len(found['found'])} board posting{'s' if len(found['found']) != 1 else ''} found on the employer's own page." if found["found"] else "") + (f" {drafted} written answers drafted." if drafted else "")}
 
 
+def run(limit=6, note=lambda **k: None):
+    """everything that needs nobody, in one go: for a nightly run, or for an assistant that keeps the search going"""
+    p = prepare(max(limit, 8), note=note)
+    note(step="sending what your rule covers")
+    q = queue(limit) if C.rule_now() else {"ran": [], "waiting_for_a_yes": p["counts"]["go"], "say": "No standing rule holds, so nothing was sent."}
+    b = board()
+    needs = [{"id": r["id"], "title": r["title"], "company": r["company"], "why": r["word"]} for r in b["postings"] if r["stage"] in ("needs_you", "questions")]
+    res = {"at": time.strftime("%Y-%m-%d %H:%M"), "prepared": p["say"], "ran": q["ran"], "counts": b["counts"], "needs_you": needs, "sent_today": b["sent_today"],
+           "say": q["say"] + (f" {len(needs)} need you: " + "; ".join(f"{n['company']} ({n['why'][:60]})" for n in needs[:4]) + ("…" if len(needs) > 4 else "") if needs else " Nothing needs you.")}
+    C.wj(C.data("auto-last.json"), res)
+    return res
+
+
+def last():
+    """what the last whole round did (for the morning after a nightly run)"""
+    r = C.rj(C.data("auto-last.json"), {})
+    return r if r else {"say": "No whole round has run yet (jobs.py auto run)."}
+
+
 def W_agent():
     from . import writer
     return writer.agent()[1]
 
 
-def session(limit=6, note=lambda **k: None):
-    """one sitting: every ready posting whose form can go, one after the other. Sent where their yes holds; else filled in a window they send from."""
+def said_yes(jid, words="pressed \"Apply for me\" in the app"):
+    """their yes to THIS posting, given in the app's own page (server.py): it holds for six hours, like a yes said aloud"""
+    rows, e = C.find(jid)
+    e["yes_at"], e["yes_words"] = int(time.time()), words
+    C.save_ledger(rows)
+    return e["id"]
+
+
+def session(limit=6, note=lambda **k: None, yes=False):
+    """one sitting: every ready posting whose form can go, one after the other. Sent where their yes holds; else filled in a window they send from.
+    `yes`: they pressed "apply to all of these for me" in the app: that is their yes to each one."""
     done = []
     for e in [e for e in sorted(C.ledger(), key=lambda e: -int(e.get("fit") or 0)) if e["state"] == "ready"]:
         if len(done) >= limit:
@@ -386,7 +493,9 @@ def session(limit=6, note=lambda **k: None):
             continue
         note(step=f"{e['title']} at {e['company']}", id=e["id"])
         try:
-            r = one(e["id"], wait=True, show=True)
+            if yes:
+                said_yes(e["id"], "pressed \"Apply to all for me\" in the app")
+            r = one(e["id"], wait=True, show=None if yes else True, review=not yes)
         except C.Refused as ex:
             if "day's limit" in str(ex):
                 break
@@ -425,7 +534,7 @@ def status():
             ready = bool(C.python_with("playwright"))
         except C.Refused:
             ready = False
-    return {"browser_ready": ready, "limits": L, "sent_today": sent, "left_today": max(0, L["a_day"] - sent), "today": rows[-20:], "rule": C.rule_now(),
+    return {"browser_ready": ready, "limits": L, "alone": alone(), "sent_today": sent, "left_today": max(0, L["a_day"] - sent), "today": rows[-20:], "rule": C.rule_now(),
             "needs": None if ready else "the Playwright package (ask them first): python -m pip install playwright. It uses the Chrome or Edge already on the computer."}
 
 
@@ -434,6 +543,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="jobs.py auto")
     ap.add_argument("what", nargs="?", default="status")
     ap.add_argument("id", nargs="?", default="")
+    ap.add_argument("user", nargs="?", default="")
     ap.add_argument("--dry", action="store_true"); ap.add_argument("--show", action="store_true"); ap.add_argument("--headless", action="store_true")
     ap.add_argument("--yes", action="store_true"); ap.add_argument("--wait", action="store_true"); ap.add_argument("--again", action="store_true")
     ap.add_argument("--limit", type=int, default=0); ap.add_argument("--minutes", type=int, default=20)
@@ -445,6 +555,21 @@ def main(argv):
             res = check(a.limit or 8)
         elif a.what == "queue":
             res = queue(a.limit or 5)
+        elif a.what == "last":
+            res = last()
+        elif a.what == "run":
+            res = run(a.limit or 6, note=lambda **k: print("  " + k.get("step", ""), file=sys.stderr, flush=True))
+        elif a.what == "mail":
+            if a.id == "password":                                  # typed by the person, at a terminal: never passed on a command line, never by an agent
+                import getpass
+                if not sys.stdin.isatty():
+                    raise C.Refused("the mailbox password is typed by the person themselves: at a terminal, or in the app (Autopilot)")
+                m = C.criteria().get("mail") or {}
+                res = set_mail(m.get("host"), m.get("user"), getpass.getpass("The mailbox's app password (not shown, kept by the keychain): "))
+            elif a.id == "off":
+                res = set_mail("", "")
+            else:
+                res = set_mail(a.id, a.user) if a.id else alone()
         elif a.what == "board":
             res = board()
         elif a.what == "resolve":

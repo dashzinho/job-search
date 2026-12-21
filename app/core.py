@@ -1127,6 +1127,15 @@ def rule_now():
     return {**r, "left_today": max(0, int(r.get("a_day", 3)) - sent)}
 
 
+def rule_here(a_day, days):
+    """the standing rule switched on by the person themselves, in the app's own page (server.py): their click there is
+    their yes. Never called for an agent: an agent asks through cmd_allow, where a host program checks the yes."""
+    n, days = max(1, min(10, int(a_day or 3))), max(1, min(45, int(days or 14)))
+    until = dt.date.today() + dt.timedelta(days=days)
+    wj(RULE, {"on": True, "a_day": n, "until": until.isoformat(), "min_fit": int(criteria().get("min_fit", 70)), "since": time.strftime("%Y-%m-%d %H:%M"), "approved_by": "the person, in the app"})
+    return {"rule": rule_now(), "say": f"Done: up to {n} a day until {until:%A %d %B}, for postings judged a fit of {int(criteria().get('min_fit', 70))} or more."}
+
+
 def cmd_allow(a):
     """the standing rule: prepare the one question, then record his yes"""
     if a.what == "status":
@@ -1135,6 +1144,21 @@ def cmd_allow(a):
         wj(RULE, {**rj(RULE, {}), "on": False, "stopped": time.strftime("%Y-%m-%d %H:%M")})
         return {"rule": None, "say": "Stopped. Nothing more is sent without your yes."}
     g = gate()
+    if a.what in ("accounts", "answers"):                          # the two other things only they allow. Taking one back needs no yes.
+        from . import autopilot
+        if getattr(a, "off", False):
+            return {"alone": autopilot.set_alone(a.what, False), "say": "Off."}
+        if g is None:
+            raise Refused("that switch is theirs, in the app's own page (Autopilot, \"How much it does alone\"): say where it is, never set it for them")
+        if not a.confirm:
+            ask = {"accounts": "Shall I make the accounts that employers' career sites want, with your e-mail and a password I keep in this computer's keychain, accepting each site's terms in your name?",
+                   "answers": "Shall I send the answers I draft for application forms without you reading each one, whenever they pass the check against your facts?"}[a.what]
+            return g.prepare({"do": "jobs-" + a.what}, ask=ask, command=f"jobs.py allow {a.what}")
+        if g.take(a.confirm).get("do") != "jobs-" + a.what:
+            raise Refused("that id is not this question: prepare it again")
+        r = autopilot.set_alone(a.what, True)
+        g.done({"jobs": a.what, "scheduled": "rule"})
+        return {"alone": r, "say": "Done."}
     if g is None:
         raise Refused("no standing rule here, where nothing can check that the person said so: each application is shown to the person and sent only on their yes in the chat")
     if not a.confirm:
@@ -1703,7 +1727,7 @@ def main():
     p = sub.add_parser("search"); p.add_argument("--query", default=""); p.add_argument("--region", default="", help="rest = the whole of Switzerland in one pass (jobs.ch); the finance board is always the whole country")
     p.add_argument("--source", default="", help="jobs.ch or efc (eFinancialCareers) alone; default both"); p.add_argument("--days", type=int, default=0)
     p = sub.add_parser("show"); p.add_argument("id")
-    p = sub.add_parser("allow"); p.add_argument("what", choices=["rule", "status", "stop"]); p.add_argument("--a-day", type=int, default=3); p.add_argument("--until", default=""); p.add_argument("--confirm", default="")
+    p = sub.add_parser("allow"); p.add_argument("what", choices=["rule", "status", "stop", "accounts", "answers"]); p.add_argument("--off", action="store_true"); p.add_argument("--a-day", type=int, default=3); p.add_argument("--until", default=""); p.add_argument("--confirm", default="")
     p = sub.add_parser("apply"); p.add_argument("id", nargs="?", default=""); p.add_argument("--ask", action="store_true"); p.add_argument("--confirm", default="")
     p = sub.add_parser("applied"); p.add_argument("id"); p.add_argument("--proof", required=True)
     p = sub.add_parser("needs-him"); p.add_argument("id"); p.add_argument("--why", required=True); p.add_argument("--at", default="")

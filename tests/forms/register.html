@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Create your account · Example Works careers</title></head><body>
+<h1>Create your account</h1>
+<form id="r">
+  <input name="nickname" style="display:none" tabindex="-1">
+  <label for="fn">First name *</label><input id="fn" name="first_name" required>
+  <label for="ln">Last name *</label><input id="ln" name="last_name" required>
+  <label for="em">Email *</label><input id="em" name="email" type="email" required>
+  <label for="p1">Password *</label><input id="p1" name="password" type="password" required>
+  <label for="p2">Confirm password *</label><input id="p2" name="password2" type="password" required>
+  <label><input type="checkbox" name="terms"> I agree to the terms of use and the privacy notice</label>
+  <label><input type="checkbox" name="news"> Keep me posted about future opportunities and the newsletter</label>
+  <p id="err" role="alert" hidden></p>
+  <button type="submit">Create account</button>
+</form>
+<div id="v" hidden><h2>Check your e-mail</h2><p>We sent a verification code to your e-mail. Enter the code to go on.</p>
+  <form id="c"><label>Verification code <input name="code" autocomplete="one-time-code"></label><button type="submit">Verify</button></form></div>
+<script>
+const show = (t) => { const e = document.getElementById('err'); e.textContent = t; e.hidden = false; };
+document.getElementById('r').onsubmit = async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+  if (d.password !== d.password2) return show('The passwords do not match.');
+  if (!d.terms) return show('Please accept the terms.');
+  const r = await (await fetch('/register', { method: 'POST', body: JSON.stringify(d) })).json();
+  if (!r.ok) return show(r.why);
+  e.target.remove(); document.querySelector('h1').remove(); document.getElementById('v').hidden = false; };
+document.getElementById('c').onsubmit = async (e) => { e.preventDefault();
+  const r = await (await fetch('/verify', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) })).json();
+  if (r.ok) location.href = '/portal.html'; };
+</script></body></html>

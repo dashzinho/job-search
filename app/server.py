@@ -6,8 +6,10 @@ Everything the page does goes through /api, so anything else (an agent, a script
 Security: binds to 127.0.0.1 only; a request that changes something must come from this page or carry the header
 X-Jobs: 1 (a web page elsewhere cannot make the browser send that), and must name this host.
 
-What the API will not do: send an application, press anything on a careers site, or switch on the standing
-"send without asking" rule. Those stay with the person (and, when a host program can check it, with their spoken yes)."""
+What only the person switches, here in their own page: the standing "send without asking" rule, whether the app may
+make accounts for them, whether a checked draft may go unread, and the mailbox it reads codes from (its password goes
+from the page straight to the keychain and is never given back). These calls are the page's; an agent working for the
+person never makes them (SKILL.md), and where a host program can check a spoken yes, it asks through that instead."""
 import json, mimetypes, os, re, threading, time, traceback, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
@@ -126,9 +128,20 @@ def autopilot(seg, body):
     if act == "prepare":
         return run_auto("prepare", lambda note: P.prepare(int(body.get("limit") or 8), note=note, lock=LOCK))
     if act == "session":
-        return run_auto("session", lambda note: P.session(int(body.get("limit") or 6), note=note))
+        return run_auto("session", lambda note: P.session(int(body.get("limit") or 6), note=note, yes=body.get("send") is True))
     if act == "signin":
         return run_auto("signin", lambda note: P.signin(str(body.get("at") or "")))
+    if act == "run":
+        return run_auto("run", lambda note: P.run(int(body.get("limit") or 6), note=note))
+    if act == "alone":
+        with LOCK:
+            return P.set_alone(str(body.get("what") or ""), body.get("value"))
+    if act == "mail":
+        with LOCK:
+            return P.set_mail(str(body.get("host") or ""), str(body.get("user") or ""), str(body.get("password") or "") or None, body.get("port"))
+    if act == "rule":
+        with LOCK:
+            return C.rule_here(body.get("a_day"), body.get("days"))
     raise Bad("no such thing", 404)
 
 
@@ -255,6 +268,10 @@ def api(method, path, q, body):
     if a == "postings" and len(seg) == 3 and seg[2] == "auto" and method == "POST":      # minutes long: not under the lock
         from . import autopilot as P
         pid = C.find(seg[1])[1]["id"]
+        if body.get("send") is True:                                # "Apply for me", pressed in the page: their yes to this one. Sent with no window.
+            with LOCK:
+                P.said_yes(pid)
+            return run_auto(pid, lambda note: P.one(pid, wait=True, review=False))
         return run_auto(pid, lambda note: P.one(pid, dry=bool(body.get("dry")), show=True, wait=True))
     if a == "postings" and len(seg) == 3 and seg[2] == "draft" and method == "POST":
         from . import essays

@@ -77,7 +77,9 @@
     "a_day": 6,
     "per_site_a_day": 2,
     "gap_minutes": 4,
-    "headless": true
+    "headless": true,
+    "accounts": false,
+    "answers": "ask"
   },
   "mailbox_hint": ""
 }

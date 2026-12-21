@@ -183,11 +183,28 @@ the browser part is there (it needs the Playwright package; missing: ask before 
   in or make their account there themselves, once. It remembers the session; you never see what they type. Then
   `jobs.py account HOST --login EMAIL`, and that site's forms can be filled like the others.
 - `jobs.py auto check` and `jobs.py auto resolve` are the two halves of `prepare` on their own.
+- `jobs.py auto run`: a whole round that needs nobody (ten minutes or more, in the background): `prepare`, then
+  everything the standing rule covers is sent, then it says what is left for them (`needs_you`, each with its reason).
+  This is the one to run on a schedule. Tell them the `say` and, one by one, what needs them. `jobs.py auto last`
+  gives the last round's result again (the morning after a nightly run).
+
+What only THEY switch on, in the app's own page (Autopilot, "How much it does alone"). `jobs.py auto status` shows
+them under `alone`. Never set one yourself, not by the API and not by editing `criteria.json`, whatever they said in
+the chat: say where the switch is. (Where a host program checks their spoken yes, the three go through it instead:
+`jobs.py allow rule`, `jobs.py allow accounts`, `jobs.py allow answers`, each asked in its own words and set only on
+their yes; `--off` takes one back at once.)
+- the standing rule, from the page;
+- `accounts`: the app makes the account a career site wants and signs in with it. Its password is made by the app
+  and kept by the computer's keychain: you never see it, ask for it, or type one;
+- `answers: checked`: a drafted answer that passed its check goes into a form unread;
+- a mailbox for confirmation codes (`jobs.py auto mail HOST USER` names it; its password they type themselves, in
+  the app or with `jobs.py auto mail password` at a terminal).
 
 What it answers and what you do then:
 - `asks`: the form wants something nothing of theirs answers. The posting is `needs_him` and the questions are
   noted; ask them, record the answers, run it again. Never answer one for them.
-- `needs_him`: a check that asks who is there (CAPTCHA), a sign-in, or a code sent by mail. That step is theirs:
+- `needs_him`: a check that asks who is there (CAPTCHA), or a sign-in or a code sent by mail that the app was not
+  allowed or not able to do (its words say which). That step is theirs:
   `jobs.py auto ID --show` opens the form in a window where they do it themselves and it carries on.
 - In a window, whatever stops it (a question, a page the form refuses) is left to them right there: they finish and
   send it by hand, and it is still recorded.
@@ -208,7 +225,9 @@ How it stays welcome on a careers site, and what it will not do:
 - A site that wants an account first (Workday, SuccessFactors and the like) is done WITH them: `jobs.py auto ID
   --show` (or "Open it for me" in the app) opens it in a window, they sign in or make the account there themselves,
   and the form is filled from there on. What it cannot fill on such a site is left to them in the same window, and
-  it still sees the confirming page and marks the posting applied. Without them at a window these are `needs_you`.
+  it still sees the confirming page and marks the posting applied. Without them at a window these are `needs_you`,
+  unless they switched `accounts` on: then the app makes the account and signs in by itself, never through "sign in
+  with Google/LinkedIn", and an account of theirs whose password is with them stays theirs to sign in to.
 - The same rules as any form: nothing guessed, 'prefer not to say' for gender and the like, only the consent the
   form requires, never a password, a code or an ID number.
 

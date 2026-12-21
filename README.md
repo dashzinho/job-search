@@ -75,9 +75,26 @@ an employer's own form that needs no account, a browser window opens with everyt
 (your details, your answers, the two PDFs), and you read it and press the last button yourself. A question it cannot
 answer from what you gave is asked once and remembered. It needs one more package (`python -m pip install playwright`)
 and uses the Chrome or Edge you already have. It is an ordinary browser that fills only what a person can see, a few
-forms a day; it never tries to get past a "prove you are human" check or a sign-in (those are yours), and it never
+forms a day; it never tries to get past a "prove you are human" check (that one is always yours), and it never
 touches LinkedIn or a job board's own apply button. For the rest, an agent with a browser tool can fill in the form
 for you and stop before the last button.
+
+**Hands off.** Under Autopilot → "How much it does alone" you decide how far it goes without you. Each switch is
+yours alone; an agent never sets them.
+
+- *Send without asking*: your good fits are sent by themselves, a few a day, for as many days as you choose.
+- *Make accounts for me*: where a career site wants an account (Workday, SuccessFactors and the like), the app makes
+  it with your e-mail and a password of its own making, kept by your computer's keychain and never shown or written
+  anywhere else, and signs in with it from then on. Making an account accepts that site's terms in your name.
+- *Send drafted answers unread*: what a form asks in writing is drafted from your facts and checked against them; a
+  draft that passes goes into the form without waiting for you.
+- *Confirmation mail*: some sites mail a code or a link. Give the app a mailbox (IMAP, an app password) and it reads
+  that one mail, read-only, and only when it comes from the site the form is on.
+
+With all of them on, `python jobs.py auto run` (or "Do everything now") does a whole round with nobody there: it
+looks for each employer's own form, reads the forms, drafts answers, sends what your rule covers, and says what is
+left for you. What is left is small and honest: a CAPTCHA, a question only you can answer, a site it did not
+understand.
 
 The Autopilot page shows where every open posting stands on the way out. "Prepare everything" looks for the
 employer's own form when a posting came from a job board, reads each form without typing anything, gathers what the

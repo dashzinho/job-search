@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sign in · Example Works careers</title></head><body>
+<h1>Example Works careers</h1><h2>Sign in</h2>
+<form id="s"><label>Email <input type="email" name="u"></label><label>Password <input type="password" name="p"></label>
+<p id="err" role="alert" hidden>Incorrect e-mail or password.</p>
+<button type="submit">Sign in</button> <button type="button" onclick="alert('no')">Sign in with LinkedIn</button></form>
+<p>New here? <a href="/register.html">Create an account</a></p>
+<script>
+document.getElementById('s').onsubmit = async (e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+  const r = await (await fetch('/signin', { method: 'POST', body: JSON.stringify(d) })).json();
+  if (r.ok) location.href = '/portal.html'; else document.getElementById('err').hidden = false; };
+</script></body></html>

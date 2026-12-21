@@ -40,9 +40,10 @@ const shortDay = (iso) => { const d = new Date(String(iso).slice(0, 10) + "T12:0
 const sentLine = (p) => p.stage === "interview" && p.when ? "Interview " + shortDay(p.when) : p.stage === "closed" ? "closed " + shortDay(lastMove(p)) : "sent " + shortDay(p.applied_on) + (p.waiting_days ? " · " + p.waiting_days + (p.waiting_days === 1 ? " day" : " days") + " without news" : "");
 const AUTO_WORD = { sent: "sent", filled: "filled, not sent", asks: "stopped at a question", needs_him: "needs you", failed: "could not be filled", unsure: "pressed send, no confirmation seen", checked: "looked at" };
 let autoT;
-async function autoFill(id) {
-  try { await api(`postings/${id}/auto`, "POST", {}); } catch (e) { toast(e.message); return; }
-  toast("A browser window opens with the form filled in. Read it, then press the last button yourself.");
+async function autoFill(id, send) {
+  if (send && !confirm("Fill in and send this application for you now? It accepts the employer's applicant privacy notice in your name.")) return;
+  try { await api(`postings/${id}/auto`, "POST", send ? { send: true } : {}); } catch (e) { toast(e.message); return; }
+  toast(send ? "Applying for you. It takes a minute or two; you can leave this page." : "A browser window opens with the form filled in. Read it, then press the last button yourself.");
   clearInterval(autoT);
   autoT = setInterval(async () => {
     const a = await api("auto").catch(() => null);
@@ -624,7 +625,7 @@ const closePanel = () => { $("panel").classList.remove("on"); $("shade").classLi
 let apT, apWas = "";
 const AP_STAGES = [["go", "Ready to go", "Their form can be filled and sent.", "good"], ["questions", "Waiting for an answer", "The form asks something only you can answer. Answered once, it is used on every later form.", "warn"],
   ["needs_you", "Needs you", "A step that is yours: a human check, a sign-in, a code from your mail.", "warn"], ["to_check", "Not looked at yet", "Prepare reads these forms.", ""],
-  ["documents", "Need a CV and a letter", "Write them from the posting (open it), then prepare.", ""], ["by_hand", "Yours to apply to", "A job board or a site that wants an account first: a program must not apply there.", ""]];
+  ["documents", "Need a CV and a letter", "Write them from the posting (open it), then prepare.", ""], ["by_hand", "Yours to apply to", "A job board or a network: a program must not apply there. Prepare looks for the same opening on the employer's own page.", ""]];
 function apQuestion(p, q, after) {
   const say = async (value, everywhere) => { await api(`postings/${p.id}/answer`, "POST", { question: q.question, value, everywhere }); toast("Saved"); after(); };
   if (q.theirs) return h("div", { class: "field" }, h("label", {}, q.question), h("div", { class: "small ink2" }, "Only you may type this, on the site itself."));
@@ -649,9 +650,11 @@ async function vAutopilot() {
   const who = d.rule ? `A standing rule holds: up to ${d.rule.a_day} a day are sent without asking, until ${d.rule.until} (${d.rule.left_today} left today).`
     : "Each form opens in a window, filled in. You read it and press the last button; nothing is sent without you." + (S.hosted ? " Tell your assistant aloud to send them for you, and they go by themselves." : "");
   const head = h("div", { class: "card" }, h("div", { class: "flex", style: "gap:12px;flex-wrap:wrap" },
-      busyNow ? spin(({ prepare: "Preparing", session: "Applying", signin: "A window is open for you to sign in" }[run.running] || (String(run.running).startsWith("draft") ? "Drafting answers" : "Filling a form")) + (run.step ? ": " + run.step : "") + "…") : [
+      busyNow ? spin(({ prepare: "Preparing", session: "Applying", run: "Working through everything", signin: "A window is open for you to sign in" }[run.running] || (String(run.running).startsWith("draft") ? "Drafting answers" : "Filling a form")) + (run.step ? ": " + run.step : "") + "…") : [
         button("Prepare everything", start("prepare", {}, "Looking for the employers' own forms, reading them, drafting answers. A few minutes."), canGo ? "" : "primary"),
-        canGo ? button(`Apply to ${canGo} now`, start("session", {}, d.rule ? "Applying, one after the other." : "A window opens for each form: read it and press send."), "primary") : null],
+        canGo ? button(d.rule ? `Apply to ${canGo} now` : `Open ${canGo} for me to send`, start("session", {}, d.rule ? "Applying, one after the other." : "A window opens for each form: read it and press send."), d.rule ? "primary" : "") : null,
+        canGo && !d.rule ? button(`Apply to all ${canGo} for me`, async () => { if (!confirm(`Fill in and send ${canGo} application${canGo > 1 ? "s" : ""} for you now, one after the other? Each accepts that employer's applicant privacy notice in your name.`)) return; await start("session", { send: true }, "Applying for you, one after the other. You can leave this page.")(); }, "primary") : null,
+        d.rule ? button("Do everything now", start("run", {}, "Finding forms, reading them, drafting, and sending what your rule covers. This takes a while."), "") : null],
       h("div", { class: "spacer" }), h("span", { class: "small ink2" }, `${d.sent_today} sent today · at most ${d.limits.a_day} a day, ${d.limits.per_site_a_day} at one employer`)),
     h("p", { class: "small ink2", style: "margin:12px 0 0" }, who));
   const section = ([key, name, note]) => {
@@ -660,18 +663,35 @@ async function vAutopilot() {
     return [h("h2", {}, name + " · " + ps.length), h("p", { class: "small ink2" }, note), ps.map((p) => h("div", { class: "card", style: "margin-bottom:10px" },
       h("div", { class: "flex", style: "gap:12px" }, fitBox(p.fit), h("div", { style: "flex:1;min-width:0;cursor:pointer", onclick: () => openPosting(p.id) }, h("div", { style: "font-weight:650" }, p.title), h("div", { class: "t2" }, p.company + (p.found_own_form ? " · found on the employer's own page" : ""))),
         p.picture ? h("a", { class: "btn sm quiet", href: `/api/file/${p.id}/${encodeURIComponent(p.picture)}`, target: "_blank", rel: "noopener" }, "Picture of the form") : null,
-        key === "go" && p.state === "ready" && !busyNow ? button(d.rule ? "Apply" : "Fill it in", () => autoFill(p.id), "sm") : null,
+        key === "go" && p.state === "ready" && !busyNow ? button("Apply for me", () => autoFill(p.id, true), "primary sm") : null,
+        key === "go" && p.state === "ready" && !busyNow ? button("Let me read it first", () => autoFill(p.id), "sm quiet") : null,
         key === "needs_you" && p.state !== "fit" && !busyNow ? button("Open it for me", () => autoFill(p.id), "sm") : null,
         key === "documents" ? button("Open", async () => openPosting(p.id), "sm") : null),
       key !== "go" ? h("p", { class: "small ink2", style: "margin:8px 0 0" }, p.word) : null,
       p.questions.length ? h("div", { style: "margin-top:10px" }, p.questions.map((q) => apQuestion(p, q, render))) : null))];
   };
+  const al = d.alone || {}, set = (what, value, word) => async () => { await api("autopilot/alone", "POST", { what, value }); toast(word); render(); };
+  const sw = (on, label, note, flip) => h("div", { class: "flex", style: "gap:12px;align-items:flex-start;margin:10px 0" }, button(on ? "On" : "Off", flip, on ? "primary sm" : "sm"), h("div", {}, h("b", {}, label), h("div", { class: "small ink2" }, note)));
+  const days = h("select", {}, [7, 14, 30, 45].map((n) => h("option", { value: n, selected: n === 14 }, n + " days"))), aday = h("select", {}, [1, 2, 3, 4, 6, 8, 10].map((n) => h("option", { value: n, selected: n === 3 }, n + " a day")));
+  const mh = h("input", { type: "text", placeholder: "imap.gmail.com", value: (al.mail || {}).host || "" }), mu = h("input", { type: "text", placeholder: "you@example.org", value: (al.mail || {}).user || "" }), mp = h("input", { type: "password", placeholder: "an app password, not your normal one", autocomplete: "off" });
+  const how = h("details", { class: "card", style: "margin-top:14px" }, h("summary", { style: "cursor:pointer;font-weight:650" }, "How much it does alone"),
+    sw(!!d.rule, "Send without asking", d.rule ? `Up to ${d.rule.a_day} a day until ${d.rule.until}, for your good fits. Without it, every form waits for you to press send.` : h("span", {}, "Good fits are sent by themselves: ", aday, " for ", days, ". It ends by itself and you renew it."),
+      d.rule ? async () => { await api("rule/stop", "POST", {}); toast("Stopped. Nothing more is sent without you."); render(); }
+        : async () => { if (!confirm("Send applications for you without asking each time? Each one accepts that employer's applicant privacy notice in your name.")) return; const r = await api("autopilot/rule", "POST", { a_day: +aday.value, days: +days.value }); toast(r.say); render(); }),
+    sw(al.accounts, "Make accounts for me", al.keychain ? `Where a career site wants an account, the app makes it with your e-mail and a password of its own, kept in ${al.keychain}, and signs in from then on. Making one accepts that site's terms in your name.` : "This computer has no keychain to keep passwords in (pip install keyring gives it one).",
+      async () => { if (!al.accounts && !confirm("Let the app make accounts on employers' career sites in your name? Each one accepts that site's terms for you.")) return; await set("accounts", !al.accounts, al.accounts ? "The app makes no more accounts." : "Accounts are made for you from now on.")(); }),
+    sw(al.answers === "checked", "Send drafted answers unread", "What a form asks in writing is drafted from your facts and checked against them. On: a draft that passes goes into the form. Off: you read and accept each one first.",
+      set("answers", al.answers === "checked" ? "ask" : "checked", al.answers === "checked" ? "You read each drafted answer first." : "Checked drafts go unread.")),
+    h("div", { style: "margin:14px 0 4px" }, h("b", {}, "Confirmation mail"), h("div", { class: "small ink2" }, (al.mail || {}).ready ? `Codes and confirmation links are read from ${al.mail.user}, read-only, and only mail from the site a form is on.` : "Some sites mail a code or a link to confirm. Give the app a mailbox to read them from (read-only), or those steps stay yours. Gmail and Outlook want an app password for this.")),
+    h("div", { class: "flex", style: "gap:8px;flex-wrap:wrap" }, mh, mu, mp, button((al.mail || {}).host ? "Save and test" : "Connect", async () => { const r = await api("autopilot/mail", "POST", { host: mh.value.trim(), user: mu.value.trim(), password: mp.value }); mp.value = ""; toast(r.say); render(); }, "sm"),
+      (al.mail || {}).host ? button("Forget it", async () => { const r = await api("autopilot/mail", "POST", { host: "" }); toast(r.say); render(); }, "sm quiet") : null),
+    h("p", { class: "small ink2", style: "margin:12px 0 0" }, "A check that asks who is there (a CAPTCHA) is always yours: the app stops there and tells you."));
   return [h("h1", {}, "Autopilot"), h("p", { class: "ink2" }, "Your applications, filled in from your profile and sent for you where an employer's own form allows it."),
-    h("div", { class: "tiles" }, tile(c.go, "ready to go", "good"), tile(c.questions, "wait for an answer", "warn"), tile(c.needs_you, "need you", "warn"), tile(c.by_hand, "yours to apply to")), head,
+    h("div", { class: "tiles" }, tile(c.go, "ready to go", "good"), tile(c.questions, "wait for an answer", "warn"), tile(c.needs_you, "need you", "warn"), tile(c.by_hand, "yours to apply to")), head, how,
     ...(d.postings.length ? AP_STAGES.map(section).flat(3).filter(Boolean) : [h("div", { class: "empty" }, "No open posting yet. Find jobs first.")]),
     h("details", { style: "margin-top:18px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "How it behaves on an employer's site"),
       h("ul", { class: "small ink2" }, ["It is an ordinary browser with nothing disguised, typing at a person's pace.", "It fills only what a person can see. A field hidden from people is a trap for programs and is left alone.",
-        "A check that asks who is there, a sign-in, a code from your mail: it stops and that step is yours.", "Few forms, far apart. Never LinkedIn or a job board's own apply button: your account there matters more than one application.",
+        "A check that asks who is there (a CAPTCHA) is always yours: it stops and tells you. A sign-in or a code from your mail is yours too, unless you let the app do those above.", "Few forms, far apart. Never LinkedIn or a job board's own apply button: your account there matters more than one application.",
         "Nothing is guessed: what is typed comes from your profile, your answers, or an answer you accepted."].map((t) => h("li", {}, t))))];
 }
 

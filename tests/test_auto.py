@@ -8,7 +8,7 @@ HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
 os.environ["JOBS_HOME"] = HOME
 os.environ.pop("JOBS_HOST", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import autofill as A, autopilot as P, core as C      # noqa: E402
+from app import account as K, autofill as A, autopilot as P, core as C, mailbox as M, vault as V      # noqa: E402
 
 PACKET = {"him": {"first_name": "Robin", "last_name": "Example", "email": "robin@example.org", "phone": "+41 79 555 01 02", "city": "Bern, Switzerland", "linkedin": "https://www.linkedin.com/in/robin-example", "github": ""},
           "answers": {"salary_expectation": "95'000 CHF", "notice_period": "3 months", "work_permit": "C permit", "current_salary": "ask me when a form needs it"},
@@ -187,6 +187,58 @@ except ImportError:
     BROWSER = False
 FORMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "forms")
 GOT = {"submits": [], "cookies": []}
+SITE = {"users": {}, "in": False, "code": "481516", "registered": [], "tries": []}      # the pretend career site that wants an account
+MAILS = os.path.join(HOME, "mails.json")
+
+
+class Reading(unittest.TestCase):
+    """a sign-in, a sign-up and a "we sent you a code" page told apart, and the mail that belongs to a site"""
+    f = staticmethod(lambda label, type="", **more: {"n": 0, "kind": "check" if type == "checkbox" else "text", "label": label, "name": "", "type": type, "seen": True, "value": "", **more})
+    b = staticmethod(lambda text, **more: {"n": 0, "text": text, "submit": False, "inform": True, "off": False, **more})
+
+    def test_pages(self):
+        f, b = self.f, self.b
+        self.assertEqual(K.kind([f("Email", "email"), f("Password", "password")], [b("Sign in")], "sign in"), "signin")
+        self.assertEqual(K.kind([f("Email", "email"), f("Password", "password"), f("Confirm password", "password")], [b("Create account")], ""), "signup")
+        self.assertEqual(K.kind([f("First name"), f("Email", "email"), f("Password", "password")], [b("Register")], ""), "signup")
+        self.assertEqual(K.kind([f("Verification code")], [b("Verify")], "we sent a verification code to your e mail"), "verify")
+        self.assertEqual(K.kind([f("First name"), f("Email", "email")], [b("Submit application")], "apply"), "")
+        self.assertEqual(K.kind([f("Password", "password", seen=False), f("Email", "email")], [], ""), "")           # a password box nobody sees is no sign-in
+
+    def test_buttons(self):
+        b = self.b
+        bs = [dict(b("Sign in with LinkedIn"), n=1), dict(b("Sign in"), n=0), dict(b("Create an account"), n=2), dict(b("Continue with Google"), n=3)]
+        self.assertEqual(K.press(bs, K.SIGNIN_BTN)["n"], 0)                    # never through another company's door
+        self.assertEqual(K.to_signup(bs)["n"], 2)
+        self.assertIsNone(K.to_signup([b("Sign up with Google")]))
+
+    def test_only_what_an_account_needs_is_ticked(self):
+        f = self.f
+        boxes = [f("I agree to the terms of use and the privacy notice", "checkbox"), f("Keep me posted about future opportunities and the newsletter", "checkbox"), f("Add me to the talent pool. I agree.", "checkbox")]
+        self.assertEqual([x["label"][:9] for x in K.consents(boxes)], ["I agree t"])
+
+    def test_the_mail_that_belongs_to_the_site(self):
+        spam = {"from": "Win <a@lottery.example>", "subject": "Your code 999999", "text": "verification code 999999"}
+        own = {"from": "Example Works <no-reply@exampleworks.com>", "subject": "Confirm", "text": "Your verification code is 482913. Founded in 1999."}
+        self.assertEqual(M.pick([spam, own], "careers.exampleworks.com"), {"code": "482913"})
+        self.assertEqual(M.pick([spam], "careers.exampleworks.com"), {})
+        link = {"from": "x@mail.successfactors.eu", "subject": "Activate", "text": "Go to https://evil.example/verify?token=1 or https://career5.successfactors.eu/activate?token=abc."}
+        self.assertEqual(M.pick([link], "career5.successfactors.eu~acme"), {"link": "https://career5.successfactors.eu/activate?token=abc"})      # a link is followed only to the same site
+        self.assertEqual(M.pick([{"from": "hr@exampleworks.com", "subject": "Hello", "text": "We have 12000 staff since 1999."}], "careers.exampleworks.com"), {})
+
+    @unittest.skipUnless(V.where(), "this computer has no keychain")
+    def test_a_password_is_kept_by_the_computer(self):
+        p = V.new_password()
+        self.assertTrue(len(p) == 20 and any(c.isdigit() for c in p) and any(c.isupper() for c in p))
+        self.assertNotEqual(p, V.new_password())
+        V.put(HOME, "careers.test~x", p)
+        self.assertEqual(V.get(HOME, "careers.test~x"), p)
+        try:
+            self.assertNotIn(p, open(os.path.join(HOME, "data", "vault.json"), encoding="utf-8").read())      # never in a file as it is
+        except OSError:
+            pass
+        V.forget(HOME, "careers.test~x")
+        self.assertEqual(V.get(HOME, "careers.test~x"), "")
 
 
 class Site(BaseHTTPRequestHandler):
@@ -197,6 +249,8 @@ class Site(BaseHTTPRequestHandler):
         path = self.path.split("?")[0].strip("/") or "posting.html"
         if path == "cookies":
             GOT["cookies"].append(self.path.split("?")[-1])
+        if path == "portal.html":                                 # the career site that wants an account: its form only when signed in
+            path = "form.html" if SITE["in"] else "signin.html"
         full = os.path.join(FORMS, os.path.basename(path))
         body = b"<html><body></body></html>"
         if os.path.isfile(full):
@@ -206,9 +260,29 @@ class Site(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        GOT["submits"].append(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))
-        self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers()
-        self.wfile.write(b"{}")
+        d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        out, what = {}, self.path.strip("/")
+        if what == "register":
+            SITE["registered"].append(d)
+            if d.get("email") in SITE["users"]:
+                out = {"ok": False, "why": "An account with this e-mail already exists."}
+            else:
+                SITE["users"][d["email"]] = d["password"]
+                json.dump([{"from": "Lottery <win@lottery.example>", "subject": "Your code 999999", "text": "verification code 999999"},
+                           {"from": "Example Works careers <no-reply@127.0.0.1>", "subject": "Your code", "text": f"Your verification code is {SITE['code']}."}], open(MAILS, "w"))
+                out = {"ok": True}
+        elif what == "verify":
+            SITE["in"] = d.get("code") == SITE["code"]
+            out = {"ok": SITE["in"]}
+        elif what == "signin":
+            SITE["tries"].append(d)
+            SITE["in"] = bool(d.get("u")) and SITE["users"].get(d.get("u")) == d.get("p")
+            out = {"ok": SITE["in"]}
+        else:
+            GOT["submits"].append(d)
+        body = json.dumps(out).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
 
 
 @unittest.skipUnless(BROWSER, "Playwright is not installed")
@@ -298,6 +372,110 @@ class Browser(unittest.TestCase):
         self.assertEqual(r["result"], "needs_him", r)
         self.assertIn("sign-in", C.find(jid)[1]["needs"])
         self.assertEqual(P.stage_of(C.find(jid)[1])[0], "needs_you")
+
+    def alone(self, **auto):
+        c = C.criteria()
+        c["auto"] = {"gap_minutes": 1, **auto}
+        c["mail"] = {"host": "imap.test.example", "user": "robin@example.org", "file": MAILS}
+        C.wj(C.prof("criteria.json"), c)
+        V.put(C.HOME, "mail", "not-a-real-one")
+        SITE.update({"users": {}, "in": False, "registered": [], "tries": []})
+        try:
+            os.remove(MAILS)
+        except OSError:
+            pass
+
+    @unittest.skipUnless(V.where(), "this computer has no keychain")
+    def test_an_account_is_made_confirmed_by_mail_and_used(self):
+        jid = self.posting("portal.html")
+        self.alone(accounts=True)
+        V.forget(C.HOME, C.host_of(self.base))
+        r = P.one(jid, yes=True)
+        self.assertEqual(r["result"], "sent", r)
+        reg = SITE["registered"][0]
+        self.assertEqual((reg["first_name"], reg["last_name"], reg["email"]), ("Robin", "Example", "robin@example.org"))
+        self.assertEqual(reg["password"], reg["password2"])
+        self.assertEqual((reg.get("terms"), reg.get("news"), reg.get("nickname", "")), ("on", None, ""))      # the terms an account needs; never the newsletter, never the trap
+        kept = V.get(C.HOME, C.host_of(self.base))
+        self.assertEqual(kept, reg["password"])                   # the keychain has it
+        acct = C.rj(C.ACCOUNTS, [])[0]
+        self.assertEqual((acct["login"], acct["made_by"], acct["verified"]), ("robin@example.org", "the app", True))
+        self.assertNotIn(kept, json.dumps(C.rj(C.ACCOUNTS, [])) + json.dumps(r) + json.dumps(C.find(jid)[1], default=str))      # and nothing else does
+        self.assertEqual(GOT["submits"][0]["email"], "robin@example.org")
+        self.assertEqual(C.find(jid)[1]["state"], "applied")
+        # the next time: signed out there, the app signs in with what it kept
+        users = dict(SITE["users"])
+        jid = self.posting("portal.html")
+        self.alone(accounts=True)
+        SITE["users"] = users
+        r = P.one(jid, yes=True, again=True)
+        self.assertEqual(r["result"], "sent", r)
+        self.assertEqual(SITE["registered"], [])
+        self.assertEqual(SITE["tries"], [{"u": "robin@example.org", "p": kept}])
+        # a password the site no longer takes: theirs, and said so
+        jid = self.posting("portal.html")
+        self.alone(accounts=True)
+        SITE["users"] = {"robin@example.org": "changed by hand"}
+        r = P.one(jid, yes=True, again=True)
+        self.assertEqual(r["result"], "needs_him", r)
+        self.assertIn("refused", C.find(jid)[1]["needs"])
+        V.forget(C.HOME, C.host_of(self.base))
+
+    @unittest.skipUnless(V.where(), "this computer has no keychain")
+    def test_no_mailbox_and_the_code_stays_theirs(self):
+        jid = self.posting("portal.html")
+        self.alone(accounts=True)
+        V.forget(C.HOME, "mail")
+        V.forget(C.HOME, C.host_of(self.base))
+        r = P.one(jid, yes=True)
+        self.assertEqual(r["result"], "needs_him", r)
+        self.assertIn("code", C.find(jid)[1]["needs"])
+        self.assertEqual(GOT["submits"], [])
+        V.forget(C.HOME, C.host_of(self.base))
+
+    def test_without_their_switch_no_account_is_made(self):
+        jid = self.posting("portal.html")
+        self.alone()
+        r = P.one(jid, yes=True)
+        self.assertEqual(r["result"], "needs_him", r)
+        self.assertEqual(SITE["registered"], [])
+
+    def test_a_checked_draft_goes_unread_only_by_their_switch(self):
+        q = "Describe your favourite forecasting method"
+        for answers, want in (("ask", "asks"), ("checked", "sent")):
+            jid = self.posting("form.html?ask=1")
+            self.alone(answers=answers)
+            rows, e = C.find(jid)
+            e["form_questions"] = [{"question": q, "kind": "write", "options": [], "theirs": False}]
+            e["form_drafts"] = {q: {"text": "I plan with what the facts say.", "problems": []}}
+            C.save_ledger(rows)
+            r = P.one(jid, yes=True)
+            self.assertEqual(r["result"], want, r)
+        self.assertEqual(GOT["submits"][0]["method"], "I plan with what the facts say.")
+
+    def test_the_rule_set_in_the_app_and_a_run_that_needs_nobody(self):
+        jid = self.posting("form.html")
+        self.assertIsNone(C.rule_now())
+        C.rule_here(3, 14)
+        self.assertEqual((C.rule_now()["a_day"], C.rule_now()["approved_by"]), (3, "the person, in the app"))
+        r = P.queue(3)
+        self.assertEqual([x["result"] for x in r["ran"]], ["sent"], r)
+        self.assertEqual(C.find(jid)[1]["by"], "rule")
+        C.cmd_allow(NS(what="stop", a_day=0, until="", confirm=""))
+
+    def test_their_press_in_the_app_is_their_yes_to_that_one(self):
+        jid = self.posting("form.html")
+        P.said_yes(jid)
+        r = P.one(jid, review=False)                              # no rule, no yes in a chat: the press in their own page
+        self.assertEqual(r["result"], "sent", r)
+        self.assertEqual(C.find(jid)[1]["by"], "his yes")
+        other = self.posting("form.html")                         # and it is a yes to that one only
+        self.assertEqual(P.one(other, review=False)["result"], "filled")
+
+    def test_what_only_they_allow_is_not_set_from_a_command_line(self):
+        with self.assertRaises(C.Refused):
+            C.cmd_allow(NS(what="accounts", a_day=0, until="", confirm="", off=False))
+        self.assertEqual(C.cmd_allow(NS(what="accounts", a_day=0, until="", confirm="", off=True))["alone"]["accounts"], False)      # taking it back needs no yes
 
     def test_no_confirming_page_is_not_an_application(self):
         jid = self.posting("form.html?silent=1")
