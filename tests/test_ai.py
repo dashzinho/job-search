@@ -60,13 +60,14 @@ class Model:
 class WithModel(unittest.TestCase):
     def setUp(self):
         reset()
-        self._ask = AI.ask
+        self._ask, self._ready = AI.ask, AI.ready
 
     def tearDown(self):
-        AI.ask = self._ask
+        AI.ask, AI.ready = self._ask, self._ready
 
     def model(self, *answers):
         AI.ask = Model(*answers)
+        AI.ready = lambda: True                 # the stand-in is the AI: whether one is installed here does not matter (GitHub's machines have none)
         return AI.ask
 
 
