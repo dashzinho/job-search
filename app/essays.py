@@ -1,7 +1,7 @@
 """What a form asks in writing ("Why do you want to work here?", "Tell us about a project you are proud of"):
 a first answer drafted from the person's own facts and projects, for them to read, change and accept.
 
-The words come from the same agent that writes the CV and the letter (writer.ask: text in, text out, no tools), and
+The words come from the same AI that writes the CV and the letter (ai.ask: text in, text out, no tools), and
 every answer goes through the same check: a name, a number, a tool or an employer that is neither in their facts nor
 in the posting is refused. A draft is a PROPOSAL. It is typed into a form that is sent by itself only after they
 accepted it; in a window they read and send themselves, it is filled in for them to read there.
@@ -9,7 +9,7 @@ accepted it; in a window they read and send themselves, it is filled in for them
 A question that is a fact about them (a permit, a salary, yes or no) is never drafted: only they answer those."""
 import json, re
 
-from . import core as C, writer as W
+from . import ai, core as C
 
 RULES = """You answer the written questions of ONE job application form, for the person whose facts are given, in the
 first person, as they would. Answer with ONE JSON object and nothing else, no code fence:
@@ -71,7 +71,7 @@ def draft(pid, lock=None, note=lambda **k: None):
     got, again = {}, ""
     for n in range(1, 4):
         note(step="drafting the written answers" if n == 1 else "fixing what the check refused", **{"try": n})
-        raw, wrong = C.obj(W.ask(base + again))
+        raw, wrong = C.obj(ai.ask(base + again))
         if raw is None:
             again = "\n\nYOUR LAST ANSWER COULD NOT BE READ (" + wrong + "). Answer again with the JSON object only."
             continue

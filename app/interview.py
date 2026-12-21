@@ -20,7 +20,7 @@ It cannot accept a draft for the person, write a job, a date or a degree into th
 import json, os, re, threading, time
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, log, sources as SRC, work, writer as W
+from . import ai, assist as A, core as C, log, sources as SRC, work, writer as W
 
 FILE = C.prof("interview.json")
 NOTE = "What you told the app.txt"
@@ -81,7 +81,7 @@ def fixed():
 
 def learn(lang, texts):
     """translates what is not kept yet, in one question to the agent; quietly does nothing when it cannot"""
-    if not re.fullmatch(r"[a-z]{2}", lang or "") or lang == "en" or not W.agent()[1]:
+    if not re.fullmatch(r"[a-z]{2}", lang or "") or lang == "en" or not ai.ready():
         return
     with _translating:
         have = (C.rj(I18N, {}).get(lang) or {})

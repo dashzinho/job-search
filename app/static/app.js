@@ -102,7 +102,8 @@ function working() {
 }
 const anythingRunning = () => S && (S.search.running || (S.sourcing || {}).running || (S.judging || {}).running || Object.keys(S.writing || {}).length || ["profile", "criteria"].some((k) => (S.drafts[k] || {}).running));
 function assistant() {
-  if (!S.writer) return view === "today" ? h("div", { class: "card small ink2", style: "margin-bottom:16px" }, "The app writes, scores and understands requests with an agent installed on this computer. None was found: install Claude Code or Codex and sign in once. Until then everything works by hand, or through your own agent (SKILL.md).") : null;
+  if (!S.writer) return view === "today" ? h("div", { class: "card flex", style: "gap:12px;margin-bottom:16px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" }, h("b", {}, "Choose the AI it works with"), h("div", { class: "small ink2" }, "It scores jobs, writes your letters and talks with you. Your Claude or ChatGPT plan, a key, or a free model on this computer. Until then everything works by hand.")),
+    h("button", { class: "btn primary", onclick: () => go("profile", "ai") }, "Choose")) : null;
   return null;
 }
 
@@ -517,11 +518,58 @@ function criteriaEditor(c) {
 // ============================================================== profile
 async function vProfile() {
   const [P, M] = await Promise.all([api("profile"), api("materials")]);
-  const tabs = [["about", "About you"], ["want", "What you want"], ["look", "Your CV and letter"], ["applying", "Applying"]];
+  const tabs = [["about", "About you"], ["want", "What you want"], ["look", "Your CV and letter"], ["applying", "Applying"], ["ai", "The AI"]];
   if (!tabs.some(([k]) => k === ui.tab)) ui.tab = "about";
   const side = h("div", { class: "side" }, tabs.map(([k, name]) => h("button", { class: ui.tab === k ? "on" : "", onclick: () => go("profile", k) }, name, areaOpen(k) || (k === "about" && M.proposals.profile) || (k === "want" && M.proposals.criteria) ? h("span", { class: "dot", title: "Something to settle here" }) : null)));
-  const body = await { about: pAbout, want: pWant, look: pLook, applying: pApplying }[ui.tab](P, M);
+  const body = await { about: pAbout, want: pWant, look: pLook, applying: pApplying, ai: pAI }[ui.tab](P, M);
   return h("div", { class: "two" }, side, h("div", {}, body));
+}
+// ============================================================== whose words it writes with
+async function pAI() {
+  const A = await api("ai"), now = A.providers.find((p) => p.id === A.use);
+  const pick = ui.ai && A.providers.some((p) => p.id === ui.ai) ? ui.ai : A.use || "", p = A.providers.find((x) => x.id === pick);
+  const status = h("div", { class: "card" }, h("div", { class: "flex", style: "gap:12px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" },
+    h("b", {}, A.ready ? `It works with ${now.name}` + (now.model ? `, ${now.model}` : "") : "No AI yet"),
+    h("div", { class: "small ink2" }, A.ready ? (now.kind === "local" ? "What it reads and writes stays on this computer or your own server." : `To write, it sends ${now.name} your facts, your earlier letters and the postings.`) : "Choose one below. Until then everything works by hand."),
+    A.used[A.use] ? h("div", { class: "small muted" }, `This month: asked ${A.used[A.use].asked} times` + (A.used[A.use].out ? `, ${Math.round((A.used[A.use].in + A.used[A.use].out) / 1000)} thousand tokens` : "")) : null),
+    A.ready ? button("Try it", async () => { toast("Asking it one small question"); toast((await api("ai/test", "POST")).say); }) : null));
+  const row = (x) => h("button", { class: "aipick " + (x.id === pick ? "on" : ""), "aria-pressed": String(x.id === pick), onclick: () => { ui.ai = x.id; render(); } },
+    h("span", { class: "flex" }, h("b", {}, x.name), x.id === A.use && A.ready ? h("span", { class: "chip good" }, "in use") : x.kind === "plan" && x.installed ? h("span", { class: "chip" }, "on this computer") : x.has_key ? h("span", { class: "chip" }, "key kept") : null), h("span", { class: "small ink2" }, x.what));
+  const groups = [["plan", "A plan you already have"], ["key", "A key, paid by use"], ["local", "On your own computer"]];
+  const list = h("div", { class: "card" }, groups.map(([k, title]) => [h("h3", { style: k === "plan" ? "margin-top:0" : "" }, title), h("div", { class: "aipicks" }, A.providers.filter((x) => x.kind === k).map(row))]));
+  return [h("h1", {}, "The AI"), h("p", { class: "ink2" }, "It scores postings, writes your CV and letters, and understands what you ask. Whichever you choose, what it writes is checked against your facts."), status, list, p ? pAIone(p, A) : null];
+}
+function pAIone(p, A) {
+  const use = async (more) => { const s = await api("ai", "POST", { use: p.id, ...more }); await refresh(); toast(s.ready && s.use === p.id ? `It works with ${p.name} now` : more && more.forget ? "Forgotten" : "Kept. Now choose a model."); await render(); };
+  const kids = [h("h3", { style: "margin-top:0" }, p.name)];
+  if (p.kind === "plan") {
+    if (!p.installed) kids.push(h("p", {}, `${p.name} is not on this computer. Install it, sign in once, then come back to this page.`), h("a", { class: "btn", href: p.id === "claude" ? "https://claude.com/claude-code" : "https://developers.openai.com/codex/cli", target: "_blank", rel: "noopener" }, `Get ${p.name}`));
+    else if (p.id !== A.use || !A.chosen) kids.push(button(`Use ${p.name}`, () => use(), "primary"));
+    return h("div", { class: "card" }, kids);
+  }
+  const key = h("input", { type: "password", autocomplete: "off", style: "width:100%", placeholder: p.has_key ? "A key is kept. Paste another to replace it" : "Paste your key" });
+  const address = p.id === "other" ? h("input", { type: "text", value: A.address, placeholder: "http://127.0.0.1:1234/v1" }) : null;
+  const given = () => ({ ...(key.value.trim() ? { key: key.value.trim() } : {}), ...(address ? { address: address.value.trim() } : {}) });
+  if (address) kids.push(field("Its address", address));
+  if (p.takes_key) kids.push(field(p.id === "other" ? "Key, if it wants one" : "Your key", key, A.keeps ? `Kept in ${A.keeps}, sent only to ${p.name === "Another server" ? "that address" : p.name}, never shown again.` : "This computer has no safe place for a key: install the keyring package first."));
+  if (p.get) kids.push(h("p", { class: "small" }, h("a", { href: p.get, target: "_blank", rel: "noopener" }, p.kind === "key" ? `Where to get a key from ${p.name}` : `Get ${p.name}`)));
+  const list = h("div", {}, p.kind === "key" && !p.has_key && p.id !== "openrouter" ? h("div", { class: "hint" }, p.model ? "Save your key to see the others." : "Save your key first, then choose.") : h("div", { class: "hint" }, "Looking for its models…")), choice = h("input", { type: "text", value: p.model || "", list: "ai-models", placeholder: "Choose or type a model" });
+  const show = async (quiet) => {
+    try {
+      const M = (await api("ai/models?of=" + p.id)).models;
+      list.replaceChildren(h("datalist", { id: "ai-models" }, M.map((m) => h("option", { value: m.id }, m.name + (m.free && p.kind === "key" ? " (free)" : "")))),
+        h("div", { class: "hint" }, M.length ? `${M.length} to choose from` + (p.id === "openrouter" ? `, ${M.filter((m) => m.free).length} of them free (their names end in :free).` : ".") : p.kind === "local" ? "It is running but has no model yet: download one there first." : "It offers no model to this key."));
+      if (!choice.value && M.length && p.kind === "local") choice.value = M[0].id;
+    } catch (e) { if (!quiet) throw e; list.replaceChildren(h("div", { class: "hint" }, e.message)); }
+  };
+  kids.push(field("Model", h("div", {}, choice, list)));
+  if (p.kind === "local" || p.has_key || p.id === "openrouter") show(true);
+  kids.push(h("div", { class: "flex", style: "margin-top:12px;flex-wrap:wrap" }, button(p.id === A.use ? "Save" : `Use ${p.name}`, async () => {
+    if (p.kind === "key" && !p.has_key && !key.value.trim()) throw new Error("Paste your key first");
+    const g = given(); key.value = "";
+    await use({ ...g, model: choice.value.trim() });
+  }, "primary"), p.has_key ? button("Forget the key", () => use({ forget: true }), "quiet danger") : null));
+  return h("div", { class: "card" }, kids);
 }
 const nextStep = () => { const order = ["about", "want", "applying"]; const n = order.find((a) => areaOpen(a)); if (n) go("profile", n); else if (areaOpen("sources")) go("sources"); else go("today"); };
 const draftState = (M, k) => { const d = M.drafts[k] || {}; return d.running ? spin((d.step || "working") + "… about half a minute") : d.error ? h("span", { class: "small", style: "color:var(--bad)" }, d.error) : null; };
@@ -542,7 +590,7 @@ async function pAbout(P, M) {
       button("✕", async () => { await api("materials/" + encodeURIComponent(m.name), "DELETE"); render(); }, "quiet danger sm")))) : null,
     h("div", { style: "margin-top:10px" }, notes), h("div", { class: "flex", style: "margin-top:8px" }, button("Add these notes", async () => { if (notes.value.trim().length < 20) throw new Error("Write a few sentences first."); await api("materials", "POST", { name: "notes " + new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-"), text: notes.value, kind: "note" }); render(); }),
       h("div", { class: "spacer" }), draftState(M, "profile"), M.writer && !(M.drafts.profile || {}).running ? button(P.facts.name ? "Draft my profile again from these" : "Draft my profile from these", async () => { await api("draft/profile", "POST"); await render(); pollSoon(); }, M.materials.length && !P.facts.name && !M.proposals.profile ? "primary" : "") : null),
-    M.writer ? null : h("p", { class: "small muted" }, "Without an agent on this computer the profile below is filled in by hand.")));
+    M.writer ? null : h("p", { class: "small muted" }, "Without an AI (Profile, The AI) the profile below is filled in by hand.")));
   // a draft to review
   const prop = M.proposals.profile;
   if (prop) { out.push(profileProposal(prop, async () => { await refresh(); nextStep(); }));
@@ -719,7 +767,7 @@ async function openPosting(id, again) {
       docs.length ? [h("b", {}, "Your documents"), docs, p.folder ? button("Folder", () => api(`postings/${p.id}/open-folder`, "POST"), "quiet") : null, h("div", { class: "spacer" })] : null,
       w.running ? spin((w.step || "working") + (w.try > 1 ? ` (try ${w.try})` : "") + "… a minute or two")
         : S.writer ? button(docs.length ? "Write them again" : "Write the CV and the letter", async () => { await api(`postings/${p.id}/write`, "POST"); openPosting(p.id); pollSoon(); }, docs.length ? "" : "primary")
-        : h("span", { class: "small muted" }, "Needs Claude Code or Codex on this computer, or ask your agent."),
+        : h("span", { class: "small muted" }, "Needs an AI: choose one under Profile, The AI."),
       !docs.length && !w.running && S.writer ? h("span", { class: "small muted" }, "From your facts only, checked word by word.") : null),
     !w.running && w.error ? h("p", { class: "small", style: "color:var(--bad);margin:10px 0 0" }, w.error) : null,
     !w.running && (w.refused || []).length ? h("ul", { class: "small muted", style: "margin:6px 0 0;padding-left:18px" }, w.refused.slice(0, 6).map((x) => h("li", {}, x))) : null) : null;

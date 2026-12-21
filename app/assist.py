@@ -12,7 +12,7 @@ profile. Nothing a model wrote becomes a "fact" without the person having seen i
 import json, os, re, shutil, subprocess, sys, time, zipfile
 from xml.etree import ElementTree
 
-from . import core as C, work, writer as W
+from . import ai, core as C, work
 
 FOLDER = C.prof("materials")
 TEXTS = os.path.join(FOLDER, ".text")
@@ -170,11 +170,11 @@ def example(name):
 
 
 def answer_json(prompt):
-    d, wrong = C.obj(W.ask(prompt))
+    d, wrong = C.obj(ai.ask(prompt))
     if d is None:
-        d, wrong = C.obj(W.ask(prompt + C.JSON_AGAIN.format(why=wrong)))
+        d, wrong = C.obj(ai.ask(prompt + C.JSON_AGAIN.format(why=wrong)))
     if d is None:
-        raise C.Refused(f"what {W.agent()[0] or 'the agent'} answered could not be read, twice ({wrong}); try once more")
+        raise C.Refused(f"what {ai.name() or 'the AI'} answered could not be read, twice ({wrong}); try once more")
     return d
 
 
@@ -376,8 +376,8 @@ def accept_criteria(body=None):
 
 def start(what, lock=None, **kw):
     """a draft in the background, for the page: what = "profile" | "criteria" """
-    if not W.agent()[1]:
-        raise C.Refused("no agent to write with on this computer: install Claude Code or Codex and sign in, or fill the profile in by hand")
+    if not ai.ready():
+        raise C.Refused(ai.lacks(ai.chosen()[0]))
     return work.start("draft-" + what, lambda note: (draft_profile if what == "profile" else draft_criteria)(note=note, **kw), busy="that draft is being written already")
 
 

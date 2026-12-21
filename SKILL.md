@@ -20,7 +20,7 @@ a CV and a letter). Everything of theirs is under `~/.job-search`, outside this 
 
 The person can do most of this without you, in the app: it scores new postings, writes the CV and the letter for a
 fit, drafts their profile from documents they drop in, and takes a sentence of theirs ("no consulting jobs") as an
-order. For the words it asks the agent installed on their computer (Claude Code or Codex), once, without tools. The
+order. For the words it asks the AI they chose (Profile, The AI), once, without tools. The
 same is open to you, and saves you the work when nothing speaks against it:
 
 - `jobs.py write ID`: the CV and the letter for one fit, written, checked against the facts, drawn. Write them

@@ -79,6 +79,14 @@ if __name__ == "__main__":
     elif what in ("material", "draft", "accept"):
         from app import assist
         assist.main(sys.argv[1:])
+    elif what == "ai":
+        from app import ai, core
+        try:
+            res = ai.cmd(sys.argv[2:])
+        except core.Refused as ex:
+            res = {"ok": False, "error": str(ex)}
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(json.dumps({"ok": res.pop("ok", True), **res}, ensure_ascii=False))
     elif what == "auto":
         from app import autopilot
         autopilot.main(sys.argv[2:])

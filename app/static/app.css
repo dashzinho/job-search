@@ -300,3 +300,8 @@ body.has-dock:not(.dock-open) .dockfab{display:grid}
   .field,.dim{grid-template-columns:1fr}.designs{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion: reduce){.panel,.tile,.btn{transition:none}.spin,.turn.dots i{animation:none}}
+/* which AI writes */
+.aipicks { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.aipick { display: grid; gap: 4px; align-content: start; text-align: left; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.aipick:hover { border-color: var(--ink2); }
+.aipick.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

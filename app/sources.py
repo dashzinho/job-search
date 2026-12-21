@@ -8,7 +8,7 @@ Nothing is applied to, signed into or sent anywhere: public pages are read, that
 import json, os, re, threading, time
 from types import SimpleNamespace as NS
 
-from . import assist as A, ats, core as C, log, work, writer as W
+from . import ai, assist as A, ats, core as C, log, work
 
 RULES = """A person is looking for a job. From what you know, name where openings for THEM are published. Answer with ONE JSON
 object and nothing else, no code fence:
@@ -155,8 +155,8 @@ def suggest(note=lambda **k: None, lock=None):
 
 
 def start(lock=None):
-    if not W.agent()[1]:
-        raise C.Refused("no agent on this computer to ask: add your sites by hand under Sources")
+    if not ai.ready():
+        raise C.Refused(ai.lacks(ai.chosen()[0]))
     return work.start("sources", lambda note: suggest(note=note, lock=lock), busy="it is looking already")
 
 

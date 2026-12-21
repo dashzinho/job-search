@@ -33,10 +33,18 @@ pip install -r requirements.txt
 
 adds the three small packages that draw the PDFs, read a CV you give it as PDF, and write the Excel export.
 
-**The thinking** (drafting your profile, scoring postings, writing, understanding a sentence) is done by a coding
-agent installed on your computer and signed in by you: [Claude Code](https://claude.com/claude-code) (`claude`) or
-Codex (`codex`). The app asks it one question at a time, without any tool: text in, text out. It uses your own
-subscription there; the app has no key and no cost of its own. Without one, everything still works by hand.
+**The thinking** (drafting your profile, scoring postings, writing, understanding a sentence) is done by an AI you
+choose under Profile → The AI. It is asked one question at a time, without any tool: text in, text out.
+
+| | What you need | Cost |
+|---|---|---|
+| [Claude Code](https://claude.com/claude-code) or Codex | installed and signed in | your own Claude or ChatGPT plan; found by itself |
+| Anthropic, OpenAI, OpenRouter | a key of yours | paid by use (OpenRouter has free models too) |
+| [Ollama](https://ollama.com) | a model on your computer | free, nothing leaves the computer |
+| LM Studio, llama.cpp, vLLM, ... | the address of your server | yours |
+
+A key is kept by your computer's own keychain and is never used unless you chose it. Whichever you take, what it
+writes goes through the same check against your facts. Without any, everything still works by hand.
 
 ## The first ten minutes
 
@@ -95,8 +103,8 @@ yours alone; an agent never sets them.
 way by itself once a day while it runs: it searches, scores what came in, writes the CV and the letter for the best
 fits (five a round at most), looks for each employer's own form, reads the forms, drafts answers, sends what your rule
 covers, and says what is left for you. Without the rule it does everything but send. "Start with the computer" keeps
-the app running for it, without a window. `python jobs.py auto run` does one round now. The words come from your own
-Claude or Codex plan, so a round uses some of it. What is left is small and honest: a CAPTCHA, a question only you can answer, a site it did not
+the app running for it, without a window. `python jobs.py auto run` does one round now. The words come from the AI
+you chose, so a round uses some of your plan or your key. What is left is small and honest: a CAPTCHA, a question only you can answer, a site it did not
 understand.
 
 The Autopilot page shows where every open posting stands on the way out. "Prepare everything" looks for the

@@ -13,8 +13,9 @@ them, say what you do in plain words, and ask before you install anything.
 4. Tell them to answer the questions on the page: it sets itself up by talking with them and reads any CV or letter
    they drop into it. They would rather talk to you: `python jobs.py setup` lists what is open; ask the same
    things and write their answers where it says (`SKILL.md`).
-5. The app asks an agent on this computer for its words: it calls `claude` or `codex` by itself, without tools.
-   Check that one of them answers from a terminal; if they must sign in first, tell them how.
+5. The app needs an AI for its words. It takes `claude` or `codex` by itself when one is installed and signed in;
+   anything else (a key, a model on this computer) they choose on the page under Profile, The AI. A key is theirs to
+   paste there: never ask for it in the chat, never type it. `python jobs.py ai test` says whether it answers.
 6. When the page says they are set up, read `SKILL.md` and offer the first search. Job sites the app marked "read
    in your browser" are yours to read (`python jobs.py board list`, then `board read NAME` for each): that needs a
    browser tool; say so if you have none.
@@ -36,6 +37,7 @@ How it is laid out. Each file says at its top what it is for; a file uses only t
 - `base.py` where their data is and how it is read; then `postings.py` (coming in, being judged), `checks.py` (nothing
   invented), `search.py`, `boards.py`, `documents.py`, `applying.py`, `tracking.py`, `page.py`.
 - `core.py` the front door to all of these (`core.find`, `core.cmd_search`, ...) and the command line.
+- `ai.py` the only file that knows which AI is asked, and how. A new one is a row in `PROVIDERS`; everything else calls `ai.ask`.
 - `work.py` everything done in the background. Start nothing long in a thread of your own.
 - On top: `writer.py`, `flow.py`, `assist.py`, `interview.py`, `sources.py` (what a model is asked), `autopilot.py` with
   `formfill.py` (forms, in a browser), `rounds.py` (one posting's whole way, once a day), `autostart.py`, and `server.py` with `static/` (the page).

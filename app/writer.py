@@ -1,16 +1,14 @@
 """The app writing a CV and a motivation letter by itself, for one posting judged a fit.
 
-The words come from a model; the app has none of its own, so it asks a coding agent already installed on this computer
-and signed in by the person (Claude Code: `claude`; Codex: `codex`), once, without any tool: it gets text in and gives
-text back, nothing else. What comes back goes through the same check as anything an agent writes (`tailor`: every
+The words come from the model the person chose (ai.py): text in, text out, no tools. What comes back goes through the same check as anything an agent writes (`tailor`: every
 employer, title, date, number and tool must be in the person's facts), and what the check refuses goes back to the
 model to be fixed, a few times at most. Nothing is sent anywhere by this.
 
     python jobs.py write ID          the same from the command line"""
-import json, os, shutil, subprocess, tempfile, threading, time
+import json, os, shutil, tempfile
 from types import SimpleNamespace as NS
 
-from . import core as C, log, work
+from . import ai, core as C, log, work
 
 TRIES = 4
 STATE = work.STATE  # posting id -> {"running", "step", "try", "error", "refused", "done"}: for whoever watches (the page)
@@ -67,52 +65,6 @@ The letter:
 - HOW THEY WRITE, when given, holds earlier letters of theirs: take the tone and the habits from them, never a fact.
 
 THEIR OWN RULES, when given, apply to both documents and win over the rules above."""
-
-
-def agent():
-    """(name, program) of the agent that will write, or (None, None). settings.json in the data folder {"writer": "claude" | "codex"} chooses; else the first found."""
-    want = (C.rj(C.data("settings.json"), {}).get("writer") or "").strip().lower()
-    for name in ([want] if want in ("claude", "codex") else []) + ["claude", "codex"]:
-        exe = shutil.which(name)
-        if exe:
-            return name, exe
-    return None, None
-
-
-def ask(prompt):
-    """one question to the agent, no tools, in an empty folder: its answer as text"""
-    name, exe = agent()
-    if not exe:
-        raise C.Refused("no agent to write with on this computer: install Claude Code or Codex and sign in, or let your own agent write (see SKILL.md)")
-    model = (C.rj(C.data("settings.json"), {}).get("writer_model") or "").strip()
-    where = tempfile.mkdtemp(prefix="jobs-write-")
-    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}      # started from inside another agent's shell: still its own session
-    try:
-        if name == "claude":
-            cmd = [exe, "-p", "--output-format", "json", "--no-session-persistence", "--tools", ""] + (["--model", model] if model else [])
-            r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=where, env=env)
-            try:
-                out = json.loads(r.stdout)
-            except ValueError:
-                raise C.Refused("Claude Code did not answer: " + ((r.stderr or r.stdout or "").strip()[-300:] or "nothing came back (is it signed in? run `claude` once)"))
-            if out.get("is_error") or not out.get("result"):
-                raise C.Refused("Claude Code could not write it: " + str(out.get("result") or out.get("subtype") or "no answer")[:300])
-            return out["result"]
-        last = os.path.join(where, "answer.txt")
-        cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--output-last-message", last] + (["--model", model] if model else []) + ["-"]
-        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=where, env=env)
-        try:
-            with open(last, encoding="utf-8") as f:
-                text = f.read()
-        except OSError:
-            text = ""
-        if not text.strip():
-            raise C.Refused("Codex did not answer: " + ((r.stderr or r.stdout or "").strip()[-300:] or "nothing came back (is it signed in? run `codex` once)"))
-        return text
-    except subprocess.TimeoutExpired:
-        raise C.Refused("the agent took more than ten minutes and was stopped")
-    finally:
-        shutil.rmtree(where, ignore_errors=True)
 
 
 def parse(text):
@@ -173,7 +125,7 @@ def opening(cv, letter, e, refused=()):
     if refused:
         parts.append("A CHECKER REFUSED THE LAST ONE (" + first + "):\n- " + "\n- ".join(refused))
     try:
-        text = ask("\n\n".join(parts))
+        text = ai.ask("\n\n".join(parts))
         new = " ".join(str((C.obj(text)[0] or {}).get("headline") or "").split())
     except Exception:
         log.caught("writer opening")
@@ -220,7 +172,7 @@ def write(pid, lock=None, note=lambda **k: None):
             note(step="writing" if n == 1 else "fixing what the check refused", **{"try": n}, refused=refused)
             again = "" if not refused else ("\n\nYOUR LAST ANSWER:\n" + last + "\n\nTHE CHECKER REFUSED IT. Fix exactly these and change nothing else; "
                                            "answer with the whole JSON object again:\n- " + "\n- ".join(refused))
-            last = ask(prompt + again)
+            last = ai.ask(prompt + again)
             try:
                 cv, letter = parse(last)
             except ValueError as ex:
@@ -238,7 +190,7 @@ def write(pid, lock=None, note=lambda **k: None):
             else:
                 r = C.cmd_tailor(NS(id=pid, cv=os.path.join(work, "cv.json"), letter=os.path.join(work, "letter.json")))
             if r.get("ok", True):
-                return {**r, "tries": n, "written_by": agent()[0], "say": "The CV and the letter are written and checked against your facts. Read them before anything is sent."}
+                return {**r, "tries": n, "written_by": ai.name(), "say": "The CV and the letter are written and checked against your facts. Read them before anything is sent."}
             refused = r.get("refused") or ["the check refused it without saying why"]
         return {"ok": False, "id": pid, "refused": refused, "tries": TRIES,
                 "say": f"After {TRIES} tries the check still refuses what was written. Usually a fact the posting calls for is missing from your facts: add it in Profile if it is true, or let your agent write this one."}
@@ -250,12 +202,12 @@ def start(pid, lock=None):
     """the same in the background, for the page"""
     _, e = C.find(pid)
     pid = e["id"]
-    if not agent()[1]:
-        raise C.Refused("no agent to write with on this computer: install Claude Code or Codex and sign in, or let your own agent write")
+    if not ai.ready():
+        raise C.Refused(ai.lacks(ai.chosen()[0]))
 
     def after(r):
         good = r.get("ok", True)
         return {"refused": [] if good else r.get("refused") or [], "error": "" if good else r.get("say", ""), "tries": r.get("tries")}
     work.start(pid, lambda note: write(pid, lock, note=note), kind="write", most=2, after=after, refused=[], **{"try": 0},
                busy="this one is being written already", full="two are being written already: wait for one to finish")
-    return {"started": True, "id": pid, "with": agent()[0]}
+    return {"started": True, "id": pid, "with": ai.name()}

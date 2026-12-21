@@ -6,7 +6,7 @@ HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
 os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
 os.environ["JOBS_HOME"] = HOME
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import assist as A, core as C, flow as F, interview as I, writer as W      # noqa: E402
+from app import ai as AI, assist as A, core as C, flow as F, interview as I, writer as W      # noqa: E402
 
 FACTS = {"name": "Sam Example", "location": "Lyon, France", "phone": "", "email": "sam@example.org", "linkedin": "",
          "experience": [{"employer": "Northwind", "place": "Lyon, France", "period": "2022 - Present",
@@ -60,14 +60,14 @@ class Model:
 class WithModel(unittest.TestCase):
     def setUp(self):
         reset()
-        self._ask = W.ask
+        self._ask = AI.ask
 
     def tearDown(self):
-        W.ask = self._ask
+        AI.ask = self._ask
 
     def model(self, *answers):
-        W.ask = Model(*answers)
-        return W.ask
+        AI.ask = Model(*answers)
+        return AI.ask
 
 
 class Materials(WithModel):

@@ -15,7 +15,7 @@ The app starts a round by itself once a day when they say so (settings.json "dai
 import datetime as dt, json, os, re, time
 from contextlib import contextmanager
 
-from . import autopilot as P, core as C, essays, flow as F, log, resolve, work, writer as W
+from . import ai, autopilot as P, core as C, essays, flow as F, log, resolve, work, writer as W
 
 SETTINGS = C.data("settings.json")
 ROUNDS = C.data("rounds.json")
@@ -100,14 +100,14 @@ def go(limit=6, lock=None, note=lambda **k: None, by="by hand", look=True):
                 log.caught(f"round {name}")
         if look:
             step("look", "looking for new postings", lambda: F.look(note=note))
-        if W.agent()[1]:
+        if ai.ready():
             if any(e["state"] == "new" for e in C.ledger()):
                 step("judge", "scoring what came in", lambda: F.judge_new(lock, note=note, limit=JUDGED))
             step("find", "looking for employers' own forms", lambda: resolve.run(note=note))       # before the writing: it says which ones the app can send itself
             if documents_a_round():
                 step("write", "writing CVs and letters", lambda: write_some(documents_a_round(), lock, note))
         else:
-            trouble.append("judge, write: no agent on this computer to score and write with (Claude Code or Codex)")
+            trouble.append("judge, write: " + ai.lacks(ai.chosen()[0]))
         step("prepare", "reading the forms", lambda: P.prepare(max(limit, 8), note=note, lock=lock, again_days=AGAIN_DAYS))
         if C.rule_now():
             step("send", "sending what your rule covers", lambda: P.queue(limit))

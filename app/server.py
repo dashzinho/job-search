@@ -14,7 +14,7 @@ import json, mimetypes, os, re, threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, flow as F, geo as G, interview as I, log, sources as SRC, work, writer as W
+from . import ai, assist as A, core as C, flow as F, geo as G, interview as I, log, sources as SRC, work, writer as W
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
@@ -58,7 +58,7 @@ def summary():
             "questions_open": [q for q, v in (answers.get("_questions") or {}).items() if not str(v).strip()],
             "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
             "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
-            "writer": W.agent()[0], "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
+            "writer": ai.name(), "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
             "round": last_round(), "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
 
 
@@ -167,7 +167,7 @@ def run_search(body):
     def go(note):
         r = F.look(body.get("query") or "", body.get("region") or "", body.get("source") or "", int(body.get("days") or 0), note=lambda **k: C.progress(k["step"]))
         note(say=r["say"], errors=r["errors"])
-        if body.get("judge") and W.agent()[1] and C.rubric():        # the same go: what came in is scored
+        if body.get("judge") and ai.ready() and C.rubric():        # the same go: what came in is scored
             j = F.judge_new(LOCK, note=lambda **k: C.progress(k.get("step") or "scoring") if k.get("step") else None)
             note(say=(C.PROGRESS["say"] + " " + j["say"]).strip())
     return started("search", go, busy="a search is already running", state=C.PROGRESS, found=0, errors=[], after=lambda r: {})
@@ -240,7 +240,7 @@ def api(method, path, q, body):
             return I.state()
         if a == "materials":
             return {"materials": A.index(), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
-                    "proposals": {k: A.proposal(k) for k in ("profile", "criteria")}, "writer": W.agent()[0]}
+                    "proposals": {k: A.proposal(k) for k in ("profile", "criteria")}, "writer": ai.name()}
         if a == "sites":
             return {**C.cmd_board(NS(what="list", name="", url="", file="")), "looking": W.STATE.get("sources"), "suggested": SRC.last()}
         if a == "accounts":
@@ -255,8 +255,14 @@ def api(method, path, q, body):
             return auto_now()
         if a == "autopilot":
             from . import autopilot as P, autostart, rounds
-            return {**P.board(), "daily": rounds.daily(), "autostart": autostart.on(), "documents": rounds.documents_a_round(), "run": auto_now(), "writer": W.agent()[0]}
+            return {**P.board(), "daily": rounds.daily(), "autostart": autostart.on(), "documents": rounds.documents_a_round(), "run": auto_now(), "writer": ai.name()}
+        if a == "ai":                                             # which AI writes: the choices, or what one of them offers
+            return {"models": ai.models(q.get("of") or "")} if len(seg) == 2 and seg[1] == "models" else ai.state()
         raise Bad("no such thing", 404)
+    if a == "ai" and method == "POST":            # it may ask a server far away: not under the lock
+        if len(seg) == 2 and seg[1] == "test":
+            return ai.test()
+        return ai.choose(body.get("use"), model=body.get("model"), secret=body.get("key"), address=body.get("address"), forget=body.get("forget") is True)
     if a == "interview" and method == "POST":     # setting up by talking (the model call is slow: not under the lock)
         if len(seg) == 2 and seg[1] == "files":
             return I.files_added(body.get("names"), LOCK)
@@ -434,12 +440,12 @@ class Handler(BaseHTTPRequestHandler):
             if u.path.startswith("/api/"):
                 body = {}
                 if method != "GET":
-                    if not self.may_change():
-                        raise Bad("a change must come from the app's own page, or carry the header X-Jobs: 1", 403)
                     n = int(self.headers.get("Content-Length") or 0)
                     if n > 22_000_000:
                         raise Bad("too large", 413)
-                    raw = self.rfile.read(n) if n else b""
+                    raw = self.rfile.read(n) if n else b""              # read before anything is refused: else the other side sees a broken line, not the reason
+                    if not self.may_change():
+                        raise Bad("a change must come from the app's own page, or carry the header X-Jobs: 1", 403)
                     try:
                         body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
                     except ValueError:

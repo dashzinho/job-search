@@ -31,7 +31,7 @@ person unless they switched auto.accounts on. A check that asks who is there (a 
 import datetime as dt, json, os, random, re, subprocess, sys, time
 from types import SimpleNamespace as NS
 
-from . import autofill, core as C, log, vault
+from . import ai, autofill, core as C, log, vault
 
 TRIED = C.data("auto.json")
 LOCK = C.data("auto.lock")
@@ -260,7 +260,7 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
     if made.get("made"):                                                    # an account now exists there: where, which login, and that the keychain has its password. Never the password.
         C.cmd_account(NS(site=packet["host"], company=e["company"], login=made.get("login") or "", password_kept="kept by the app in " + (vault.where() or "the keychain"),
                          made_by="the app", verified=bool(made.get("verified")), sign_in=""))
-    if res == "asks" and not _redo and L["answers"] == "checked" and mode == "send" and W_agent():
+    if res == "asks" and not _redo and L["answers"] == "checked" and mode == "send" and ai.ready():
         from . import essays                                                # what it asks in writing: drafted from their facts, checked, and the form tried once more
         asked(jid, r.get("questions") or [])
         if any(essays.writable(q) for q in r.get("questions") or []) and not any(q.get("theirs") for q in r.get("questions") or []):
@@ -449,7 +449,7 @@ def prepare(limit=8, note=lambda **k: None, lock=None, again_days=0):
     note(step="reading the forms")
     looked = check(limit, again_days)
     drafted = 0
-    if W_agent():
+    if ai.ready():
         for e in [e for e in C.ledger() if e["state"] in ("ready", "needs_him")]:
             if any(essays.writable(q) and q["question"] not in (e.get("form_drafts") or {}) and q["question"] not in (e.get("form_answers") or {}) for q in e.get("form_questions") or []):
                 note(step=f"drafting the written answers for {e['company']}")
@@ -462,10 +462,6 @@ def prepare(limit=8, note=lambda **k: None, lock=None, again_days=0):
             "say": f"{b['go']} can go now, {b['questions']} wait for an answer of yours, {b['needs_you']} need you, {b['by_hand']} are yours to apply to by hand."
                    + (f" {len(found['found'])} board posting{'s' if len(found['found']) != 1 else ''} found on the employer's own page." if found["found"] else "") + (f" {drafted} written answers drafted." if drafted else "")}
 
-
-def W_agent():
-    from . import writer
-    return writer.agent()[1]
 
 
 def said_yes(jid, words="pressed \"Apply for me\" in the app"):

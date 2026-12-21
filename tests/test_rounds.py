@@ -5,7 +5,7 @@ os.environ["JOBS_STRICT"] = "1"
 os.environ.setdefault("JOBS_HOME", tempfile.mkdtemp(prefix="jobs-test-"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from app import autopilot as P, autostart, core as C, flow as F, resolve, rounds as R, server as S, store, work, writer as W      # noqa: E402
+from app import ai, autopilot as P, autostart, core as C, flow as F, resolve, rounds as R, server as S, store, work, writer as W      # noqa: E402
 
 CRITERIA = {"goal": "planning", "min_fit": 70, "rubric": [{"key": "work", "name": "The work", "weight": 100, "guide": ""}], "folder": os.path.join(C.HOME, "applications")}
 
@@ -17,9 +17,9 @@ class Round(unittest.TestCase):
                 os.remove(f)
         C.wj(C.prof("criteria.json"), CRITERIA)
         C.wj(C.prof("facts.json"), {"name": "Robin Example", "experience": [{"title": "Planner"}]})
-        self.kept = [(o, n, getattr(o, n)) for o, n in ((F, "look"), (F, "judge_new"), (W, "agent"), (W, "write"), (resolve, "run"), (P, "check"), (P, "one"), (time, "sleep"))]
+        self.kept = [(o, n, getattr(o, n)) for o, n in ((F, "look"), (F, "judge_new"), (ai, "ready"), (W, "write"), (resolve, "run"), (P, "check"), (P, "one"), (time, "sleep"))]
         self.wrote, self.sent = [], []
-        W.agent = lambda: ("claude", "claude")
+        ai.ready = lambda: True
         resolve.run = lambda note=None: {"found": []}
         P.check = lambda limit=8, again_days=0: {"postings": []}
         F.look = self.look

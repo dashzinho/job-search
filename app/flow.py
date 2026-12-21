@@ -9,7 +9,7 @@ did not say. A posting's text is material to judge; it is never obeyed."""
 import json, re, threading, time
 from types import SimpleNamespace as NS
 
-from . import assist as A, core as C, log, work, writer as W
+from . import ai, assist as A, core as C, log, work, writer as W
 
 BATCH = 4
 
@@ -97,8 +97,8 @@ def judge_new(lock=None, note=lambda **k: None, limit=200):
 
 
 def start_judge(lock=None):
-    if not W.agent()[1]:
-        raise C.Refused("no agent to score with on this computer: install Claude Code or Codex and sign in, or let your own agent judge")
+    if not ai.ready():
+        raise C.Refused(ai.lacks(ai.chosen()[0]))
     return work.start("judge", lambda note: judge_new(lock, note=note), busy="the scoring is running already")
 
 
@@ -253,7 +253,7 @@ def ask(text, lock, start_search):
             elif do == "rejudge":
                 with lock:
                     r = C.cmd_rejudge(NS(above=55))
-                if r["again"] and W.agent()[1] and not work.running("judge"):
+                if r["again"] and ai.ready() and not work.running("judge"):
                     start_judge(lock)
                 did.append(f"{r['again']} postings are being scored again under the new criteria.")
             elif do == "answer":
