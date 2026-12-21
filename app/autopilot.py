@@ -338,7 +338,8 @@ def check(limit=8):
         time.sleep(left + random.uniform(3, 9) if n else left)
         n += 1
         packet["country"] = ""
-        r = worker({"packet": packet, "mode": "check", "headless": True, "home": C.HOME, "shots": e.get("folder") or C.data("auto"), "wait_minutes": 1}, 240)
+        r = worker({"packet": packet, "mode": "check", "headless": True, "home": C.HOME, "shots": e.get("folder") or C.data("auto"), "wait_minutes": 1,
+                    **({"accounts": {"check": True}} if limits()["accounts"] else {})}, 240)      # behind a sign-in the app may take: it can go, its form is read when it is in
         note(packet["host"], e["id"], "check", r.get("result"))
         if r.get("result") == "checked":
             asked(e["id"], r.get("questions") or [], checked=dt.date.today().isoformat())
