@@ -1,0 +1,9 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Planner at Example Works</title></head>
+<body style="font:15px sans-serif;margin:30px">
+<h1>Planner</h1><p>We plan things.</p>
+<a href="other.html" target="_blank" id="go">Interested? Apply here</a>
+<!-- a notice of the site that is the reader's to accept: it lies over everything -->
+<div role="dialog" style="position:fixed;inset:0;background:#fffd"><h2>Terms of use</h2><button>Continue reading</button></div>
+<script>document.getElementById('go').href = new URL('other.html', location.href).href;</script>
+</body></html>

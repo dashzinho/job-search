@@ -103,6 +103,8 @@ The Autopilot page shows where every open posting stands on the way out. "Prepar
 employer's own form when a posting came from a job board, reads each form without typing anything, gathers what the
 forms ask, and drafts the written answers ("Why do you want to work here?") from your facts, checked against them
 like a letter. What only you can answer (a permit, a language level) is asked once and used on every later form.
+When a form demands diplomas or certificates of employment, they are taken from the folder for your own papers by
+their file names; a permit or an ID is never sent by itself.
 "Apply now" then goes through everything that is ready in one sitting.
 
 Where it looks is yours too. Ask it to "find places to look" (in the conversation, or under Sources) and it names

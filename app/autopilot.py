@@ -190,7 +190,7 @@ def asked(jid, qs, checked=None):
     if checked is not None:
         e["form_checked"] = checked
     C.save_ledger(rows)
-    once = [q["question"] for q in qs if q["kind"] != "write" and not q["theirs"]]
+    once = [q["question"] for q in qs if q["kind"] not in ("write", "file") and not q["theirs"]]
     if once:
         d = C.rj(C.ANSWERS, {})
         for q in once:
@@ -205,14 +205,14 @@ def still_open(e, packet=None):
     if not qs:
         return []
     ans = C.rj(C.ANSWERS, {})
-    p = autofill.profile({"him": {}, "answers": {k: v for k, v in ans.items() if not k.startswith("_")},
+    p = autofill.profile({"him": {}, "documents": C.documents(), "found": e.get("source"), "answers": {k: v for k, v in ans.items() if not k.startswith("_")},
                           "form_answers": {**(ans.get("_questions") or {}), **(e.get("form_answers") or {})}})
     out = []
     for q in qs:
         if q.get("theirs"):
             out.append(q)
             continue
-        d = autofill.decide({"n": 0, "kind": "select" if q.get("options") else "area" if q.get("kind") == "write" else "text", "label": q["question"], "name": "", "type": "", "required": True, "seen": True,
+        d = autofill.decide({"n": 0, "kind": "file" if q.get("kind") == "file" else "select" if q.get("options") else "area" if q.get("kind") == "write" else "text", "date": q.get("kind") == "date", "label": q["question"], "name": "", "type": "", "required": True, "seen": True,
                              "options": q.get("options") or [], "value": ""}, p)
         if d["do"] == "ask":
             out.append(q)

@@ -182,7 +182,7 @@ def cmd_apply(a):
             "answers": {k: v for k, v in rj(ANSWERS, {}).items() if not k.startswith("_") and str(v).strip()},
             "form_answers": {**{q: v for q, v in (rj(ANSWERS, {}).get("_questions") or {}).items() if str(v).strip()}, **{q: v for q, v in (e.get("form_answers") or {}).items() if str(v).strip()}},
             "form_drafts": {q: d.get("text") for q, d in (e.get("form_drafts") or {}).items() if isinstance(d, dict) and d.get("text") and not d.get("problems")} or None,
-            "documents": documents() or None,
+            "documents": documents() or None, "found": e.get("source") or "",
             "documents_rule": "his own documents (permit, ID, diplomas) for upload fields; read the file NAMES only, never open them to copy an ID number anywhere",
             "account_here": acct or None,
             "site_notes": notes_of(host) or None, "family_notes": notes_of(fam) if fam else None,

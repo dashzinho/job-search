@@ -72,6 +72,41 @@ class Decisions(unittest.TestCase):
         self.assertEqual(A.decide(F("area", "Additional information"), P_, {"has_letter_file": True})["do"], "leave")
         self.assertEqual(A.decide(F("area", "Additional information"), P_, {"has_letter_file": False})["do"], "fill")
 
+    def test_a_consent_drawn_as_a_list(self):
+        for label in ("Privacy Statement*", "Confidentiality Acknowledgement*"):
+            self.assertEqual(D("select", label, options=["Select...", "I Agree"], required=True), {"do": "pick", "index": 1})
+        self.assertEqual(D("select", "Privacy Statement", options=["I Agree"])["do"], "leave")
+        self.assertEqual(D("select", "Background check", options=["I Agree"], required=True)["do"], "ask")
+        self.assertEqual(D("select", "Do you agree to work nights?", options=["I agree", "I do not"], required=True)["do"], "ask")          # a real question is not a consent
+        self.assertEqual(D("check", "J\u2019accepte la conservation de mes donn\u00e9es pendant 24 mois, conform\u00e9ment \u00e0 la politique de confidentialit\u00e9*", required=True), {"do": "check"})
+        self.assertEqual(D("check", "J\u2019accepte qu\u2019on me contacte pour de futurs postes", required=True)["do"], "ask")
+        self.assertEqual(D("check", "I confirm I have read the above.", about="We run a background check on every applicant", required=True)["do"], "ask")
+
+    def test_a_day_for_a_date_box(self):
+        now = A.dt.date(2026, 12, 21)
+        for said, is_ in (("3 months notice", "2027-04-01"), ("2 weeks", "2027-01-04"), ("immediately", "2026-12-21"), ("1.2.2027", "2027-02-01"), ("2027-02-01", "2027-02-01"), ("31.02.2027", ""), ("when we agree", "")):
+            self.assertEqual(A.day(said, now), is_, said)
+        self.assertEqual(D("text", "Earliest start", date=True, required=True)["do"], "ask")
+
+    def test_where_the_posting_was_found(self):
+        opts = ["Social Media", "LinkedIn Jobs", "Search Engine", "Job board", "Career website"]
+        self.assertEqual([A.found(opts, s) for s in ("jobs.ch", "linkedin", "careers page", "")], [3, 1, 4, None])
+        self.assertIsNone(A.found(["A friend", "An event"], "jobs.ch"))
+
+    def test_their_own_papers(self):
+        p = {**P_, "papers": ["x/Diploma Bern.pdf", "x/Diploma Basel.pdf", "x/Permit.pdf", "x/Arbeitszeugnis Example.pdf"]}
+        f = lambda label, **m: A.decide(F("file", label, required=True, **m), p)
+        self.assertEqual(f("Vos certificats de travail*"), {"do": "upload", "file": "papers", "paths": ["x/Arbeitszeugnis Example.pdf"]})
+        self.assertEqual(f("Vos dipl\u00f4mes*")["do"], "ask")                         # two, and room for one: they choose
+        self.assertEqual(len(f("Vos dipl\u00f4mes*", multiple=True)["paths"]), 2)
+        self.assertEqual(A.decide(F("file", "Vos dipl\u00f4mes*", required=True), {**p, "said": {"vos diplomes": "Diploma Bern.pdf"}})["paths"], ["x/Diploma Bern.pdf"])
+        self.assertEqual(f("Residence permit")["do"], "ask")                          # never sent by itself
+        self.assertEqual(A.decide(F("file", "Diplomas"), p)["do"], "leave")           # nor anything the form does not demand
+
+    def test_the_country_beside_the_number(self):
+        self.assertEqual(D("text", "T\u00e9l\u00e9phone*", combo=True, required=True, value="CH +41")["do"], "leave")
+        self.assertEqual(D("text", "T\u00e9l\u00e9phone*", combo=True, required=True), {"do": "type_pick", "value": "+41"})
+
     def test_choosing_an_option(self):
         self.assertEqual(A.choose(["Yes", "No"], "yes, a C permit"), 0)
         self.assertEqual(A.choose(["Ja", "Nein"], "No"), 1)
@@ -343,6 +378,31 @@ class Browser(unittest.TestCase):
         self.assertEqual(e["state"], "applied")
         self.assertIn("Thank you for applying", e["proof"])
         self.assertTrue(os.path.isfile(os.path.join(e["folder"], "form-before-send.png")))
+
+    def test_a_form_of_the_other_kind(self):
+        """a notice over the button, a date box with a calendar, Yes / No as buttons, consents as lists, a country list, their own papers"""
+        jid = self.posting("covered.html")
+        papers = os.path.join(HOME, "applications", "papers")
+        os.makedirs(papers, exist_ok=True)
+        open(os.path.join(papers, "Diploma Bern.pdf"), "wb").write(b"%PDF-1.4\n")
+        C.wj(C.prof("criteria.json"), {**C.rj(C.prof("criteria.json"), {}), "documents_folder": "papers"})
+        a = C.rj(C.ANSWERS, {})
+        a.update(earliest_start="1.4.2027", how_did_you_hear="somewhere online")
+        C.wj(C.ANSWERS, a)
+        rows, e = C.find(jid)
+        e["source"] = "jobs.ch"
+        C.save_ledger(rows)
+        r = P.one(jid, yes=True)
+        self.assertEqual((r["result"], r.get("questions")), ("asks", ["Can you work from our Bern office three days a week?"]), r)
+        a["_questions"]["Can you work from our Bern office three days a week?"] = "Yes"
+        C.wj(C.ANSWERS, a)
+        self.assertEqual(P.still_open(C.find(jid)[1]), [])
+        os.remove(C.data("auto.json"))                            # the pause between two visits to one site
+        r = P.one(jid, yes=True, again=True)
+        self.assertEqual(r["result"], "sent", r)
+        d = GOT["submits"][0]
+        self.assertEqual((d["start"], d["office"], d["heard"], d["privacy"], d["code"], d["diploma"], d["keep"]), ("04/01/2027", "yes", "Job board", "I Agree", "Schweiz", "Diploma Bern.pdf", "on"))
+        self.assertNotIn("later", d)
 
     def test_without_a_yes_nothing_is_sent(self):
         jid = self.posting("form.html")

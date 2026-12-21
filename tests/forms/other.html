@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Planner at Example Works</title>
+<style>body { font: 15px sans-serif; max-width: 640px; margin: 30px auto; } .entry { margin: 14px 0; } .tucked { position: absolute; opacity: 0; width: 1px; height: 1px; } ul { max-height: 120px; overflow: auto; }</style></head>
+<body><h1>Planner</h1>
+<form id="f">
+  <div class="entry"><label class="_required_1" for="a">Prénom</label><input id="a" name="first"></div>
+  <div class="entry"><label class="_required_1" for="b">Nom</label><input id="b" name="last"></div>
+  <div class="entry"><label for="c">Email*</label><input id="c" name="email" type="email"></div>
+  <div class="entry"><span id="tl">Téléphone*</span>
+    <div class="pick"><input role="combobox" aria-haspopup="listbox" aria-labelledby="tl" id="code"><ul hidden id="codes"></ul></div>
+    <input id="tel" name="tel" aria-labelledby="tl"></div>
+  <!-- the label points at nothing, the box says only "Pick date..." -->
+  <div class="entry"><label class="_title _required_1" for="nowhere">When can you start a new role?</label><div class="datepicker-wrapper"><div><input id="start" name="start" placeholder="Pick date..."></div></div></div>
+  <div class="entry"><label class="_title _required_1" for="nowhere2">Can you work from our Bern office three days a week?</label>
+    <div role="group"><button type="button" aria-pressed="false">Yes</button><button type="button" aria-pressed="false">No</button><input type="checkbox" class="tucked" tabindex="-1" id="office"></div></div>
+  <div class="entry"><label for="h">How did you hear about us?*</label><input role="combobox" aria-haspopup="listbox" id="h"><ul hidden id="hs"></ul></div>
+  <div class="entry"><label for="p">Privacy Statement*</label><input role="combobox" aria-haspopup="listbox" id="p"><ul hidden id="ps"></ul></div>
+  <div class="entry"><label for="cv">Votre CV*</label><input id="cv" name="cv" type="file"></div>
+  <div class="entry"><label for="cl">Votre lettre de motivation*</label><input id="cl" name="letter" type="file"></div>
+  <div class="entry"><label for="dp">Vos diplômes*</label><input id="dp" name="diploma" type="file"></div>
+  <div class="entry"><label><input type="checkbox" name="keep" required> J’accepte la conservation de mes données pendant 24 mois, conformément à la politique de confidentialité.*</label></div>
+  <div class="entry"><label><input type="checkbox" name="later"> J’accepte qu’on me contacte pour de futurs postes.</label></div>
+  <button type="submit">Je postule à cette offre</button>
+</form>
+<script>
+  const $ = (i) => document.getElementById(i), got = {};
+  const list = (box, ul, options, key, dial) => {            // a list that searches by name, as country lists do
+    const draw = () => { ul.innerHTML = ''; for (const o of options.filter((x) => x[0].toLowerCase().includes(box.value.toLowerCase()))) { const li = document.createElement('li'); li.setAttribute('role', 'option'); li.textContent = o[0] + (dial ? ' (' + o[1] + ')' : ''); li.onclick = () => { got[key] = o[0]; box.value = o[0]; ul.hidden = true; }; ul.append(li); } ul.hidden = false; };
+    box.onfocus = box.oninput = draw; box.onkeydown = (e) => { if (e.key === 'Escape') ul.hidden = true; };
+  };
+  list($('code'), $('codes'), [['Deutschland', '+49'], ['Kuba', '+53'], ['Norwegen', '+47'], ['Schweiz', '+41'], ['Slowakei', '+421']], 'code', true);
+  list($('h'), $('hs'), [['Social Media'], ['LinkedIn Jobs'], ['Job board'], ['Career website']], 'heard');
+  list($('p'), $('ps'), [['I Agree']], 'privacy');
+  $('start').onkeydown = (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec($('start').value); $('start').value = m ? m[2] + '/' + m[3] + '/' + m[1] : ''; };
+  document.querySelectorAll('[role=group] button').forEach((b) => b.onclick = () => { document.querySelectorAll('[role=group] button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); got.office = b.textContent.toLowerCase(); });
+  $('f').style.display = 'none'; setTimeout(() => { $('f').style.display = ''; }, 6000);          // a page that draws itself late
+  $('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const d = { ...got }; new FormData($('f')).forEach((v, k) => { d[k] = v instanceof File ? v.name : v; });
+    await fetch('/submit', { method: 'POST', body: JSON.stringify(d) });
+    document.body.innerHTML = '<h1>Merci pour votre candidature.</h1>';
+  };
+</script>
+</body></html>

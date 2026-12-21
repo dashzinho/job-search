@@ -642,8 +642,10 @@ function apQuestion(p, q, after) {
       h("div", { class: "flex", style: "margin-top:8px" }, button(q.draft ? "Use this answer" : "Save my answer", () => { if (!box.value.trim()) throw new Error("Nothing written yet"); return say(box.value.trim(), false); }, "primary sm"),
         S.writer ? button(q.draft ? "Draft again" : "Draft it from my facts", async () => { await api(`postings/${p.id}/draft`, "POST", {}); apWas = "draft"; render(); }, "sm") : null)));
   }
-  const inp = (q.options || []).length ? h("select", {}, h("option", { value: "" }, "Choose…"), q.options.map((o) => h("option", { value: o }, o))) : h("input", { type: "text", placeholder: "Your answer" });
-  return h("div", { class: "field" }, h("label", {}, q.question), h("div", { class: "flex" }, inp, button("Save", () => { if (!inp.value.trim()) throw new Error("Choose or write an answer"); return say(inp.value.trim(), true); }, "sm")));
+  const inp = (q.options || []).length ? h("select", {}, h("option", { value: "" }, "Choose…"), q.options.map((o) => h("option", { value: o }, o))) : h("input", { type: q.kind === "date" ? "date" : "text", placeholder: "Your answer" });
+  if (q.kind === "file" && !(q.options || []).length) return h("div", { class: "field" }, h("label", {}, q.question), h("div", { class: "small ink2" }, "The form wants a paper of yours. Put it in the folder for your own papers (Applying, \"Where things are kept\"), then press Prepare."));
+  return h("div", { class: "field" }, h("label", {}, q.question), h("div", {}, h("div", { class: "flex" }, inp, button("Save", () => { if (!inp.value.trim()) throw new Error("Choose or write an answer"); return say(inp.value.trim(), true); }, "sm")),
+    q.kind === "file" ? h("div", { class: "hint" }, "The form wants a paper of yours: choose which one. Not in the list? Put it in the folder for your own papers and press Prepare.") : null));
 }
 async function vAutopilot() {
   const d = await api("autopilot"), c = d.counts, run = d.run, busyNow = !!run.running;

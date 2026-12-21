@@ -47,10 +47,25 @@ SCAN = r"""
     return true;
   };
   const labelEl = (el) => (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || el.closest('label');
+  // the box on the page that holds this control and no other one, and the label in it: "When can you start?" over a box that only says "Pick date..."
+  const alone = (el) => {
+    let box = null;
+    for (let x = el.parentElement, i = 0; x && i < 5 && x.tagName !== 'FORM'; x = x.parentElement, i++) {
+      if ([...x.querySelectorAll('input:not([type="hidden"]), select, textarea')].some((k) => k !== el && !(k.name && k.name === el.name))) break;
+      box = x;
+    }
+    return box;
+  };
+  const over = (el) => {
+    const box = alone(el);
+    return box && [...box.querySelectorAll('label, legend')].find((k) => { const f = k.getAttribute('for'), o = f && document.getElementById(f); return !k.contains(el) && (!o || o === el) && txt(k).length > 1; });
+  };
+  const marked = (k) => !!k && /(^|[\s_-])required/i.test(k.getAttribute('class') || '') && !/not[_-]?required/i.test(k.getAttribute('class') || '');
   const labelOf = (el) => {
     let t = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => txt(document.getElementById(i))).join(' ').trim();
     if (!t) t = txt(labelEl(el));
     if (!t) t = el.getAttribute('aria-label') || '';
+    if (!t) t = txt(over(el));
     if (!t) t = el.getAttribute('placeholder') || el.getAttribute('title') || '';
     for (let x = el.parentElement, i = 0; !t && x && i < 4; x = x.parentElement, i++) {
       const c = [...x.querySelectorAll('label, legend, [class*="label" i], [class*="question" i], h3, h4')].find((k) => !k.contains(el) && !k.querySelector('input,select,textarea') && txt(k).length > 1 && txt(k).length < 300);
@@ -59,7 +74,7 @@ SCAN = r"""
     return t;
   };
   const need = (el, label) => el.required || el.getAttribute('aria-required') === 'true' || /[*\u2731\u2217]|\(required\)|\brequired\b|pflichtfeld|obligatoire/i.test(label) ||
-    !!el.closest('.required, [class*="required" i], [data-required="true"]');
+    !!el.closest('.required, [class*="required" i], [data-required="true"]') || marked(labelEl(el)) || marked(over(el));
   const groupQ = (els) => {
     const fs = els[0].closest('fieldset');
     if (fs && fs.querySelector('legend')) return txt(fs.querySelector('legend'));
@@ -86,11 +101,23 @@ SCAN = r"""
     }
     return null;
   };
-  const fields = [], groups = {};
+  const fields = [], groups = {}, inside = new Set();
   let n = 0;
+  // Yes / No as two buttons of which one stays pressed, often over a hidden box
+  for (const g of document.querySelectorAll('[role="group"], [role="radiogroup"]')) {
+    const bs = [...g.querySelectorAll('button[aria-pressed], [role="radio"]:not(input)')].filter((k) => seen(k) && txt(k));
+    if (bs.length < 2 || bs.length > 12 || [...g.querySelectorAll('input, select, textarea')].some((k) => seen(k))) continue;
+    if (bs[0].matches('button[aria-pressed]') && !g.querySelector('input') && g.getAttribute('role') !== 'radiogroup') continue;      // a toolbar, not a question
+    const under = g.querySelector('input'), ns = bs.map((k) => { k.setAttribute('data-jf', String(n)); return n++; });
+    g.querySelectorAll('input').forEach((k) => inside.add(k));
+    let label = (g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((i) => txt(document.getElementById(i))).join(' ').trim() || g.getAttribute('aria-label') || '', head = null;
+    for (let x = g.parentElement, i = 0; !label && x && i < 3; x = x.parentElement, i++) { head = [...x.querySelectorAll('label, legend, h3, h4')].find((k) => !g.contains(k) && txt(k).length > 2); if (head) label = txt(head); }
+    const on = (k) => k.getAttribute('aria-pressed') === 'true' || k.getAttribute('aria-checked') === 'true';
+    fields.push({ n: ns[0], name: (under && under.name) || '', id: '', type: '', autocomplete: '', kind: 'radio', press: true, label, required: marked(head) || g.getAttribute('aria-required') === 'true' || need(under || g, label), seen: true, ns, options: bs.map(txt), value: ns.filter((_, i) => on(bs[i])).join(',') });
+  }
   for (const el of document.querySelectorAll('input, select, textarea')) {
     const tag = el.tagName.toLowerCase(), type = (el.getAttribute('type') || (tag === 'input' ? 'text' : '')).toLowerCase();
-    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(type) || el.disabled) continue;
+    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(type) || el.disabled || inside.has(el)) continue;
     el.setAttribute('data-jf', String(n));
     const base = { n: n++, name: el.getAttribute('name') || '', id: el.id || '', type, autocomplete: el.getAttribute('autocomplete') || '' };
     if (type === 'radio' || type === 'checkbox') {
@@ -100,9 +127,9 @@ SCAN = r"""
     }
     if (type === 'file') {
       let ok = seen(el) || seen(labelEl(el));
-      for (let x = el.parentElement, i = 0; !ok && x && i < 3; x = x.parentElement, i++) ok = seen(x);
+      for (let x = el.parentElement, i = 0; !ok && x && i < 3 && !/^(FORM|MAIN|BODY)$/.test(x.tagName); x = x.parentElement, i++) ok = seen(x);      // the box around it, never the whole page
       const label = labelOf(el) + ' ' + (el.closest('[class*="field" i], [class*="upload" i], [class*="attach" i], fieldset, li, section') ? txt(el.closest('[class*="field" i], [class*="upload" i], [class*="attach" i], fieldset, li, section')).slice(0, 200) : '');
-      fields.push({ ...base, kind: 'file', label: label.trim(), required: need(el, labelOf(el)), seen: ok, value: el.files && el.files.length ? el.files[0].name : '' });
+      fields.push({ ...base, kind: 'file', multiple: !!el.multiple, short: labelOf(el), label: label.trim(), required: need(el, labelOf(el)), seen: ok, value: el.files && el.files.length ? el.files[0].name : '' });
       continue;
     }
     const label = labelOf(el);
@@ -112,7 +139,12 @@ SCAN = r"""
       if (!ok) { const t = opener(el); if (t) { t.setAttribute('data-jt', String(base.n)); ok = custom = true; } }
       fields.push({ ...base, kind: 'select', label, required: need(el, label), seen: ok, custom, options: [...el.options].map((o) => txt(o)), value: el.selectedIndex >= 0 ? txt(el.options[el.selectedIndex]) : '' });
     }
-    else fields.push({ ...base, kind: tag === 'textarea' ? 'area' : 'text', label, required: need(el, label), seen: seen(el), value: el.value || '', combo });
+    else {
+      let value = el.value || '';
+      if (combo && !value && el.parentElement) { const v = [...el.parentElement.querySelectorAll('[class*="value" i]')].find((k) => !k.contains(el) && !/placeholder/i.test(k.getAttribute('class') || '')); if (v) value = (txt(v) + ' ' + [...v.querySelectorAll('img[alt]')].map((k) => k.alt).join(' ')).trim(); }      // what the list shows as chosen
+      const date = type === 'text' && !combo && (/\bdate\b|\bdatum\b|\b(dd|mm|jj|tt)[.\/-]/i.test(el.getAttribute('placeholder') || '') || /date-?picker|input-date/i.test((el.getAttribute('class') || '') + ' ' + (el.parentElement.getAttribute('class') || '')));
+      fields.push({ ...base, kind: tag === 'textarea' ? 'area' : 'text', label, required: need(el, label), seen: seen(el), value, combo, date });
+    }
   }
   for (const el of document.querySelectorAll('button[aria-haspopup="listbox"], [role="combobox"]:not(input):not(select):not(textarea)')) {      // a list the page draws itself, with nothing underneath
     if (el.hasAttribute('data-jt') || el.hasAttribute('data-jf') || el.querySelector('input:not([type="hidden"]), select') || el.disabled) continue;
@@ -125,7 +157,8 @@ SCAN = r"""
     const vis = els.some((e) => seen(e) || seen(labelEl(e)));
     if (first.type === 'checkbox' && g.length === 1) {
       const label = labelOf(els[0]);
-      fields.push({ ...first, kind: 'check', label, required: need(els[0], label), seen: vis, value: els[0].checked ? 'on' : '' });
+      const top = over(els[0]), about = top && top !== labelEl(els[0]) ? txt(top) : '';
+      fields.push({ ...first, kind: 'check', label, about, required: need(els[0], label), seen: vis, value: els[0].checked ? 'on' : '' });
     } else {
       const label = groupQ(els);
       fields.push({ ...first, kind: first.type === 'radio' ? 'radio' : 'checks', label, required: els.some((e) => need(e, label)), seen: vis, ns: g.map((x) => x[1].n),
@@ -157,7 +190,7 @@ SCAN = r"""
 }
 """
 CHECK_FRAMES = r"recaptcha|hcaptcha|cloudflare|arkoselabs|doubleclick|googletagmanager|about:blank"
-REJECT = r"^(reject( all)?( cookies)?|reject non essential( cookies)?|decline( all)?( cookies)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?necessary( cookies)? only|alle ablehnen|ablehnen|nur (notwendige|erforderliche)( cookies)?|tout refuser|refuser( tout)?|continue without accepting|continuer sans accepter)$"
+REJECT = r"^(reject( all)?( cookies)?|reject non essential( cookies)?|decline( all)?( cookies)?|refuse( all)?|only (necessary|essential)( cookies)?|(use )?necessary( cookies)? only|(functional|essential|required)( cookies)? only|only functional( cookies)?|strictly necessary( cookies)?( only)?|alle ablehnen|ablehnen|nur (notwendige|erforderliche)( cookies)?|tout refuser|refuser( tout)?|continue without accepting|continuer sans accepter)$"
 
 
 def say(*a):
@@ -251,9 +284,17 @@ def tick(form, n):
     return loc.is_checked()
 
 
+def press(form, n):
+    """one of a row of buttons of which one stays pressed"""
+    loc = form.loc(n)
+    loc.click(timeout=4000)
+    nap(0.2, 0.4)
+    return loc.evaluate("(e) => e.getAttribute('aria-pressed') === 'true' || e.getAttribute('aria-checked') === 'true'")
+
+
 def options_shown(form):
     out = []
-    for o in form.frame.locator('[role="option"]').all()[:250]:
+    for o in form.frame.locator('[role="option"]').all()[:300]:
         try:
             if o.is_visible():
                 out.append((o, " ".join(o.inner_text().split())))
@@ -273,6 +314,13 @@ def do(form, f, d, p, ctx, files, look=False):
     try:
         if f["kind"] != "file" and f["kind"] not in ("radio", "checks", "check") and not f.get("custom"):
             loc.scroll_into_view_if_needed(timeout=4000)
+        if act == "upload" and d["file"] == "papers":
+            loc.set_input_files(d["paths"], timeout=20000)
+            nap(1.5, 3.0)
+            names = [os.path.basename(x) for x in d["paths"]]
+            shown = form.frame.evaluate("() => (document.body.innerText || '').toLowerCase()")
+            ok = all(x.lower() in shown for x in names) or loc.evaluate("(e) => (e.files || []).length") == len(names)
+            return ("done", ", ".join(names)) if ok else ("ask", A.question(f.get("short") or f["label"])[:120])
         if act == "upload":
             path = files.get(d["file"])
             if not path or not os.path.isfile(path):
@@ -306,6 +354,8 @@ def do(form, f, d, p, ctx, files, look=False):
             loc.select_option(index=d["index"], timeout=5000)
             ok = loc.evaluate("(e, i) => e.selectedIndex === i", d["index"])
             return ("done", f["options"][d["index"]]) if ok else ("ask", A.question(f["label"]))
+        if act == "pick" and f.get("press"):
+            return ("done", f["options"][d["index"]]) if press(form, f["ns"][d["index"]]) else ("ask", A.question(f["label"]))
         if act == "pick":
             return ("done", f["options"][d["index"]]) if tick(form, f["ns"][d["index"]]) else ("ask", A.question(f["label"]))
         if act == "pick_many":
@@ -329,6 +379,12 @@ def do(form, f, d, p, ctx, files, look=False):
             f["_options"] = texts[:40]
             if act == "type_pick":
                 i = A.choose(texts, d["value"])
+                if i is None and d["value"].startswith("+"):        # a country list that searches by name only: read all of it
+                    loc.fill("")
+                    nap(0.6, 1.0)
+                    shown = options_shown(form)
+                    texts = [t for _, t in shown]
+                    i = A.choose(texts, d["value"])
                 if i is None:
                     head = A.fold(d["value"].split(",")[0])
                     i = next((k for k, t in enumerate(texts) if head and A.fold(t).startswith(head)), None)
@@ -352,6 +408,17 @@ def do(form, f, d, p, ctx, files, look=False):
             if (f.get("value") or "").strip() == v.strip():
                 return "done", "already there"
             loc.click(timeout=5000)
+            if d.get("date"):                                       # a box with a calendar behind it: a full date, then what the box made of it must be the same day
+                loc.fill("")
+                loc.press_sequentially(v, delay=random.randint(35, 80))
+                nap(0.2, 0.4)
+                loc.press("Enter") if form.frame.locator('[class*="datepicker" i], [class*="calendar" i], [role="dialog"], [role="grid"]').count() else None
+                nap(0.2, 0.4)
+                back = loc.input_value()
+                if sorted(int(x) for x in re.findall(r"\d+", back)) == sorted(int(x) for x in v.split("-")):
+                    return "done", v
+                loc.fill("")
+                return "ask", A.question(f["label"])
             if len(v) > 120 or f.get("type") in ("date", "number", "month"):
                 loc.fill(v)
             else:
@@ -398,8 +465,10 @@ def fill(form, packet, report, dry=False):
                     nap(0.35, 1.1)
             if how == "ask":
                 opts = [o for o in (f.get("_options") or f.get("options") or []) if not A.placeholder(o)][:40]
+                if f["kind"] == "file" and d["do"] == "ask":           # one of their own papers: they choose which, by name
+                    word, opts = A.question(f.get("short") or f["label"]), [os.path.basename(x) for x in p["papers"]][:40]
                 asks.append({"question": word, "theirs": bool(d.get("theirs")), "options": opts,
-                             "kind": "choice" if opts or f["kind"] in ("select", "radio", "checks", "check") else "write" if f["kind"] == "area" or len(word) > 70 else "short"})
+                             "kind": "file" if f["kind"] == "file" else "date" if f.get("date") or f.get("type") == "date" else "choice" if opts or f["kind"] in ("select", "radio", "checks", "check") else "write" if f["kind"] == "area" or len(word) > 70 else "short"})
             report["filled" if how == "done" else "asked" if how == "ask" else "left"].append({"field": label, "what": word or ""})
         if dry or not fresh:
             break
@@ -409,7 +478,7 @@ def fill(form, packet, report, dry=False):
 
 
 def reach(context, page, packet):
-    """get to the form: the address, then at most two buttons that lead to it. Returns (page, form, why not)"""
+    """get to the form: the address, then at most three buttons that lead to it. Returns (page, form, why not)"""
     url, fam = packet["start_at"], packet.get("family")
     bare = url.split("#")[0].split("?")[0].rstrip("/")
     if fam == "lever" and not bare.endswith("/apply"):
@@ -595,10 +664,16 @@ def theirs(page, form, headed, minutes=8):
 
 
 def seek(context, page):
-    """from the page as it is: the form, through at most two buttons that lead to it. Returns (page, form, why not)"""
+    """from the page as it is: the form, through at most three buttons that lead to it (posting, "Apply", "Apply manually"). Returns (page, form, why not)"""
     no_cookies(page)
-    for step in range(3):
+    for step in range(4):
         form = Form(page)
+        for _ in range(12):                                         # nothing to fill, press or read yet: some sites draw their page long after it came
+            if len(form.real) >= 3 or form.human or wall(form) or form.press("open") or re.search(A.CLOSED, form.text):
+                break
+            page.wait_for_timeout(1000)
+            no_cookies(page)
+            form = Form(page)
         if form.human or wall(form):
             return page, form, ""
         if len(form.real) >= 3 and any(f["kind"] == "file" or f.get("type") == "email" or re.search(r"e ?mail", A.fold(f["label"])) for f in form.real):
@@ -606,14 +681,22 @@ def seek(context, page):
         if re.search(A.CLOSED, form.text) and not form.press("open"):
             return page, form, "closed"
         b = form.press("open")
-        if not b or step == 2:
-            return page, form, "closed" if re.search(A.CLOSED, form.text) else "no application form was found on the page"
+        if not b or step == 3:
+            return page, form, "closed" if re.search(A.CLOSED, form.text) else "no application form was found on the page" if len(form.text) > 300 else "the site's page stayed empty (some do that to programs): open it yourself"
         before = len(context.pages)
         try:
+            tab = b.evaluate("(e) => (e.getAttribute('target') || '') === '_blank'")
             b.click(timeout=6000)
-        except Exception:
-            log.caught("formfill seek")
-            return page, form, "the button to the form could not be pressed"
+            for _ in range(40 if tab else 0):                       # its new tab comes when the other site answers
+                if len(context.pages) > before:
+                    break
+                page.wait_for_timeout(250)
+        except Exception:                                           # something lies over it (a notice of the site): a link can be followed without it
+            to = b.evaluate("(e) => (e.tagName === 'A' && /^https?:/.test(e.href)) ? e.href : ''") if b.count() else ""
+            if not to:
+                log.caught("formfill seek")
+                return page, form, "the button to the form could not be pressed"
+            page.goto(to, wait_until="domcontentloaded", timeout=45000)
         settle(page, 1.5, 3.0)
         if len(context.pages) > before:
             page = context.pages[-1]
