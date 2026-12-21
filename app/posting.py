@@ -26,6 +26,7 @@ FIELDS = {
     "declined": (NUMBER, "when they said no"),
     # its documents
     "folder": (str, ""), "cv": (str, "the PDF"), "letter": (str, "the PDF"), "tailored": (NUMBER, "when"),
+    "write_failed": (dict, "{at, why}: what the check refused when the app last tried to write them"),
     # its form
     "resolve_at": (NUMBER, "when the employer's own form was last looked for"),
     "form_checked": (TEXT, "the day its form was read"), "form_questions": (list, "what the form asks that needs an answer"),

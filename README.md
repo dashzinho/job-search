@@ -91,9 +91,12 @@ yours alone; an agent never sets them.
 - *Confirmation mail*: some sites mail a code or a link. Give the app a mailbox (IMAP, an app password) and it reads
   that one mail, read-only, and only when it comes from the site the form is on.
 
-With all of them on, `python jobs.py auto run` (or "Do everything now") does a whole round with nobody there: it
-looks for each employer's own form, reads the forms, drafts answers, sends what your rule covers, and says what is
-left for you. What is left is small and honest: a CAPTCHA, a question only you can answer, a site it did not
+**A round every day.** Switch it on there too (or "Every day at 07:30" on the Today page) and the app does the whole
+way by itself once a day while it runs: it searches, scores what came in, writes the CV and the letter for the best
+fits (five a round at most), looks for each employer's own form, reads the forms, drafts answers, sends what your rule
+covers, and says what is left for you. Without the rule it does everything but send. "Start with the computer" keeps
+the app running for it, without a window. `python jobs.py auto run` does one round now. The words come from your own
+Claude or Codex plan, so a round uses some of it. What is left is small and honest: a CAPTCHA, a question only you can answer, a site it did not
 understand.
 
 The Autopilot page shows where every open posting stands on the way out. "Prepare everything" looks for the

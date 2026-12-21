@@ -36,6 +36,12 @@ def brief(e, accounts=None):
             **({"stage": C.stage_of(e), "history": C.history_of(e), "waiting_days": C.waiting_days(e), "follow_up_due": C.follow_up_due(e)} if e.get("state") == "applied" else {})}
 
 
+def last_round():
+    from . import rounds
+    r = rounds.last()
+    return {**{k: r.get(k) for k in ("at", "say", "needs_you", "ran", "written")}, "running": auto_now()["running"] == "run", "daily": rounds.daily()}
+
+
 def summary():
     rows = C.ledger()
     counts = {s: 0 for s in C.STATES}
@@ -53,7 +59,7 @@ def summary():
             "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
             "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
             "writer": W.agent()[0], "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
-            "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
+            "round": last_round(), "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
 
 
 def postings(q):
@@ -130,7 +136,7 @@ def started(key, fn, **more):
 
 
 def autopilot(seg, body):
-    from . import autopilot as P, essays
+    from . import autopilot as P, autostart, rounds
     act = seg[1] if len(seg) > 1 else ""
     if act == "prepare":
         return run_auto("prepare", lambda note: P.prepare(int(body.get("limit") or 8), note=note, lock=LOCK))
@@ -139,7 +145,12 @@ def autopilot(seg, body):
     if act == "signin":
         return run_auto("signin", lambda note: P.signin(str(body.get("at") or "")))
     if act == "run":
-        return run_auto("run", lambda note: P.run(int(body.get("limit") or 6), note=note))
+        return run_auto("run", lambda note: rounds.go(int(body.get("limit") or 6), lock=LOCK, note=note, by="the app's page"))
+    if act == "daily":
+        with LOCK:
+            return rounds.set_daily(body.get("at"))
+    if act == "autostart":
+        return autostart.switch(body.get("on") is True)
     if act == "alone":
         with LOCK:
             return P.set_alone(str(body.get("what") or ""), body.get("value"))
@@ -154,20 +165,8 @@ def autopilot(seg, body):
 
 def run_search(body):
     def go(note):
-        r = C.cmd_search(NS(query=body.get("query") or "", region=body.get("region") or "", source=body.get("source") or "", days=int(body.get("days") or 0)))
-        sites = []
-        for b in C.rj(C.BOARDS, []) if not body.get("query") else []:
-            if b.get("how") == "fetch":
-                C.progress("your site: " + b["name"])
-                try:
-                    x = C.cmd_board(NS(what="read", name=b["key"], url="", file=""))
-                    sites.append(f"{x.get('found', 0)} on {b['name']}")
-                except Exception as ex:
-                    log.caught(f"search, {b['name']}")
-                    sites.append(f"{b['name']}: {str(ex)[:60]}")
-        note(say=r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else ""), errors=r.get("errors") or [])
-        for x in r.get("errors") or []:
-            log.note("search", x, "warn")
+        r = F.look(body.get("query") or "", body.get("region") or "", body.get("source") or "", int(body.get("days") or 0), note=lambda **k: C.progress(k["step"]))
+        note(say=r["say"], errors=r["errors"])
         if body.get("judge") and W.agent()[1] and C.rubric():        # the same go: what came in is scored
             j = F.judge_new(LOCK, note=lambda **k: C.progress(k.get("step") or "scoring") if k.get("step") else None)
             note(say=(C.PROGRESS["say"] + " " + j["say"]).strip())
@@ -255,8 +254,8 @@ def api(method, path, q, body):
         if a == "auto":
             return auto_now()
         if a == "autopilot":
-            from . import autopilot as P
-            return {**P.board(), "run": auto_now(), "writer": W.agent()[0]}
+            from . import autopilot as P, autostart, rounds
+            return {**P.board(), "daily": rounds.daily(), "autostart": autostart.on(), "documents": rounds.documents_a_round(), "run": auto_now(), "writer": W.agent()[0]}
         raise Bad("no such thing", 404)
     if a == "interview" and method == "POST":     # setting up by talking (the model call is slow: not under the lock)
         if len(seg) == 2 and seg[1] == "files":
@@ -491,6 +490,17 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_any("DELETE")
 
 
+def every_day(stop, pause=30):
+    """the daily round, for as long as the app runs"""
+    from . import rounds
+    while not stop.wait(pause):
+        try:
+            if rounds.due() and not work.running("auto") and not C.PROGRESS["running"]:
+                run_auto("run", lambda note: rounds.go(lock=LOCK, note=note, by="the daily round"))
+        except Exception:
+            log.caught("the daily round")
+
+
 def main(argv=()):
     argv = list(argv)
     port = PORT
@@ -511,6 +521,7 @@ def main(argv=()):
     print(f"Job search is running at {url}  (close this window to stop)", flush=True)
     if "--no-open" not in argv:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    threading.Thread(target=every_day, args=(threading.Event(),), daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

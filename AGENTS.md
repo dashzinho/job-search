@@ -38,4 +38,4 @@ How it is laid out. Each file says at its top what it is for; a file uses only t
 - `core.py` the front door to all of these (`core.find`, `core.cmd_search`, ...) and the command line.
 - `work.py` everything done in the background. Start nothing long in a thread of your own.
 - On top: `writer.py`, `flow.py`, `assist.py`, `interview.py`, `sources.py` (what a model is asked), `autopilot.py` with
-  `formfill.py` (forms, in a browser), and `server.py` with `static/` (the page).
+  `formfill.py` (forms, in a browser), `rounds.py` (one posting's whole way, once a day), `autostart.py`, and `server.py` with `static/` (the page).

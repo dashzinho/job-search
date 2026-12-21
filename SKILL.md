@@ -183,10 +183,14 @@ the browser part is there (it needs the Playwright package; missing: ask before 
   in or make their account there themselves, once. It remembers the session; you never see what they type. Then
   `jobs.py account HOST --login EMAIL`, and that site's forms can be filled like the others.
 - `jobs.py auto check` and `jobs.py auto resolve` are the two halves of `prepare` on their own.
-- `jobs.py auto run`: a whole round that needs nobody (ten minutes or more, in the background): `prepare`, then
-  everything the standing rule covers is sent, then it says what is left for them (`needs_you`, each with its reason).
+- `jobs.py auto run`: a whole round that needs nobody (often half an hour or more, in the background): new postings
+  searched and scored, a CV and a letter written for the best fits (at most five a round, `criteria.json`
+  `auto.documents`), then `prepare`, then what the standing rule covers is sent, then it says what is left for them
+  (`needs_you`, each with its reason; `trouble` is what could not be done). Only one runs at a time.
   This is the one to run on a schedule. Tell them the `say` and, one by one, what needs them. `jobs.py auto last`
   gives the last round's result again (the morning after a nightly run).
+- `jobs.py auto daily 07:30` (or `off`): the app starts that round by itself every day while it runs. When something
+  else already starts one on a schedule, leave this off.
 
 What only THEY switch on, in the app's own page (Autopilot, "How much it does alone"). `jobs.py auto status` shows
 them under `alone`. Never set one yourself, not by the API and not by editing `criteria.json`, whatever they said in

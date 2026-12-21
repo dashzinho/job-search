@@ -318,8 +318,9 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
     return {**base, "ok": False, "error": word or "the form could not be filled", "then": f"fill this one in their browser yourself (jobs.py apply {jid}), and write what you learn with jobs.py learn"}
 
 
-def check(limit=8):
-    """every ready posting: can its form go by itself, and what will it ask?"""
+def check(limit=8, again_days=0):
+    """every ready posting: can its form go by itself, and what will it ask? One looked at less than `again_days` ago is not opened again."""
+    since = (dt.datetime.now() - dt.timedelta(days=again_days)).strftime("%Y-%m-%d %H:%M")
     rows = sorted([e for e in C.ledger() if e["state"] == "ready"], key=lambda e: -int(e.get("fit") or 0))
     out, all_qs, n = [], [], 0
     for e in rows:
@@ -331,6 +332,9 @@ def check(limit=8):
         why = can(packet)
         if why:
             out.append({"id": e["id"], "title": e["title"], "company": e["company"], "can": False, "why": why.split(":")[0]})
+            continue
+        if again_days and ((e.get("auto") or {}).get("at") or "") > since:
+            out.append({"id": e["id"], "title": e["title"], "company": e["company"], "can": stage_of(e)[0] == "go", "why": "looked at lately"})
             continue
         if n >= limit:
             out.append({"id": e["id"], "title": e["title"], "company": e["company"], "can": None, "why": "not looked at in this run"})
@@ -367,8 +371,8 @@ def queue(limit=5):
             if not packet.get("may_send"):
                 waits += 1
                 continue
-            if can(packet):
-                continue
+            if can(packet) or stage_of(e)[0] not in ("go", "to_check") or (e.get("auto") or {}).get("result") == "failed":
+                continue                                       # it waits for them, or was not understood: not opened again every day
             if done:
                 time.sleep(limits()["gap_minutes"] * 60 * random.uniform(1.0, 1.6))
             r = one(e["id"], wait=True, review=False)
@@ -380,6 +384,13 @@ def queue(limit=5):
     sent = sum(1 for x in done if x.get("result") == "sent")
     return {"ran": done, "waiting_for_a_yes": waits,
             "say": (f"{sent} application{'s' if sent != 1 else ''} sent." if done else "Nothing was sent.") + (f" {waits} wait for your yes." if waits else "") + (f" {len(done) - sent} need a look." if len(done) > sent else "")}
+
+
+def reachable(e, accounts=None):
+    """could the app apply to this one itself, once its documents are there?"""
+    url = (e.get("apply") or {}).get("url") or e.get("url") or ""
+    host = C.host_of(url) if url else ""
+    return not can({"start_at": url, "host": host, "family": C.family_of(host), "account_here": any(x.get("host") == host for x in (accounts or []))})
 
 
 def stage_of(e, accounts=None):
@@ -430,13 +441,13 @@ def board():
             "limits": L, "alone": alone(), "sent_today": sent, "rule": C.rule_now(), "busy": locked()}
 
 
-def prepare(limit=8, note=lambda **k: None, lock=None):
+def prepare(limit=8, note=lambda **k: None, lock=None, again_days=0):
     """everything that can be done before the person is needed: the employer's own form found, each form looked at, the written answers drafted"""
     from . import essays, resolve
     note(step="looking for employers' own forms")
     found = resolve.run(note=note)
     note(step="reading the forms")
-    looked = check(limit)
+    looked = check(limit, again_days)
     drafted = 0
     if W_agent():
         for e in [e for e in C.ledger() if e["state"] in ("ready", "needs_him")]:
@@ -450,25 +461,6 @@ def prepare(limit=8, note=lambda **k: None, lock=None):
     return {"found_own_forms": found["found"], "checked": looked["postings"], "drafted": drafted, "counts": b,
             "say": f"{b['go']} can go now, {b['questions']} wait for an answer of yours, {b['needs_you']} need you, {b['by_hand']} are yours to apply to by hand."
                    + (f" {len(found['found'])} board posting{'s' if len(found['found']) != 1 else ''} found on the employer's own page." if found["found"] else "") + (f" {drafted} written answers drafted." if drafted else "")}
-
-
-def run(limit=6, note=lambda **k: None):
-    """everything that needs nobody, in one go: for a nightly run, or for an assistant that keeps the search going"""
-    p = prepare(max(limit, 8), note=note)
-    note(step="sending what your rule covers")
-    q = queue(limit) if C.rule_now() else {"ran": [], "waiting_for_a_yes": p["counts"]["go"], "say": "No standing rule holds, so nothing was sent."}
-    b = board()
-    needs = [{"id": r["id"], "title": r["title"], "company": r["company"], "why": r["word"]} for r in b["postings"] if r["stage"] in ("needs_you", "questions")]
-    res = {"at": time.strftime("%Y-%m-%d %H:%M"), "prepared": p["say"], "ran": q["ran"], "counts": b["counts"], "needs_you": needs, "sent_today": b["sent_today"],
-           "say": q["say"] + (f" {len(needs)} need you: " + "; ".join(f"{n['company']} ({n['why'][:60]})" for n in needs[:4]) + ("…" if len(needs) > 4 else "") if needs else " Nothing needs you.")}
-    C.wj(C.data("auto-last.json"), res)
-    return res
-
-
-def last():
-    """what the last whole round did (for the morning after a nightly run)"""
-    r = C.rj(C.data("auto-last.json"), {})
-    return r if r else {"say": "No whole round has run yet (jobs.py auto run)."}
 
 
 def W_agent():
@@ -558,9 +550,14 @@ def main(argv):
         elif a.what == "queue":
             res = queue(a.limit or 5)
         elif a.what == "last":
-            res = last()
+            from . import rounds
+            res = rounds.last()
+        elif a.what == "daily":
+            from . import rounds
+            res = rounds.set_daily(a.id) if a.id else {"daily": rounds.daily(), "due_now": rounds.due()}
         elif a.what == "run":
-            res = run(a.limit or 6, note=lambda **k: print("  " + k.get("step", ""), file=sys.stderr, flush=True))
+            from . import rounds
+            res = rounds.go(a.limit or 6, by="jobs.py auto run", note=lambda **k: print("  " + k.get("step", ""), file=sys.stderr, flush=True))
         elif a.what == "mail":
             if a.id == "password":                                  # typed by the person, at a terminal: never passed on a command line, never by an agent
                 import getpass
