@@ -44,6 +44,25 @@ def connect(path):
     return db
 
 
+def snapshot(path, folder, keep=7):
+    """the day's copy of the postings, taken once, as the day begins; the last seven stay. Read as it stands: before this version changes anything in it."""
+    to = os.path.join(folder, f"jobs {time.strftime('%Y-%m-%d')}.db")
+    if os.path.isfile(to) or not os.path.isfile(path):
+        return
+    try:
+        os.makedirs(folder, exist_ok=True)
+        there, copy = sqlite3.connect(path, timeout=30), sqlite3.connect(to + ".tmp")
+        try:
+            there.backup(copy)
+        finally:
+            there.close(), copy.close()
+        os.replace(to + ".tmp", to)
+        for old in sorted(n for n in os.listdir(folder) if n.startswith("jobs ") and n.endswith(".db"))[:-keep]:
+            os.remove(os.path.join(folder, old))
+    except (OSError, sqlite3.Error):                       # no copy today is no reason not to work today
+        log.caught("the daily copy")
+
+
 def _ask(path, sql, args=()):
     db = connect(path)
     try:

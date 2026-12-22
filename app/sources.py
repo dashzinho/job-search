@@ -133,7 +133,7 @@ def suggest(note=lambda **k: None, lock=None):
             if not any(b["key"] == C.slug_of(r["name"]) for b in rows):
                 rows.append({"key": C.slug_of(r["name"]), "name": r["name"], "url": r["url"], "how": "browser", "added": time.strftime("%Y-%m-%d"), "suggested": True})
         C.cmd_setup(None)
-        C.wj(C.BOARDS, rows)
+        C.save_profile(C.BOARDS, rows)
     kept = [r["name"] for r in browser if r["kind"] == "boards"][:6]
     if read or kept:
         if lock:
@@ -144,7 +144,7 @@ def suggest(note=lambda **k: None, lock=None):
     if not C.rj(C.BOARDS, []):                      # nothing the app can read by itself: the built-in boards and their agent do the looking
         cr = C.rj(C.prof("criteria.json"), {})
         cr["no_own_sites"] = True
-        C.wj(C.prof("criteria.json"), cr)
+        C.save_profile(C.prof("criteria.json"), cr)
     out = {"added": [{"name": r["name"], "listed": r["listed"], "kind": r["kind"]} for r in read], "browser": [{"name": r["name"], "url": r["url"]} for r in browser],
            "not_found": [r["name"] for r in dead], "made": int(time.time())}
     out["parts"] = ([[SAY_READ, {"n": len(read), "names": ", ".join(r["name"] for r in read[:12]) + ("…" if len(read) > 12 else "")}]] if read else [[SAY_NONE, {}]]) \

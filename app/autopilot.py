@@ -72,7 +72,7 @@ def set_alone(what, value):
     else:
         raise C.Refused("no such switch")
     c["auto"] = a
-    C.wj(C.prof("criteria.json"), c)
+    C.save_profile(C.prof("criteria.json"), c)
     return alone()
 
 
@@ -81,12 +81,12 @@ def set_mail(host, user, secret=None, port=None):
     if not host:
         c.pop("mail", None)
         vault.forget(C.HOME, "mail")
-        C.wj(C.prof("criteria.json"), c)
+        C.save_profile(C.prof("criteria.json"), c)
         return {**alone(), "say": "The app reads no mailbox any more."}
     if not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", str(host).strip().lower()) or "@" not in str(user):
         raise C.Refused("the mail server's name (imap.gmail.com, outlook.office365.com ...) and your e-mail address")
     c["mail"] = {"host": host.strip().lower(), "user": user.strip(), **({"port": int(port)} if port else {})}
-    C.wj(C.prof("criteria.json"), c)
+    C.save_profile(C.prof("criteria.json"), c)
     if secret:
         if not vault.put(C.HOME, "mail", secret):
             raise C.Refused("this computer has no keychain to keep the password in: python -m pip install keyring gives it one")

@@ -9,7 +9,7 @@ profile. Nothing a model wrote becomes a "fact" without the person having seen i
     python jobs.py material list | add FILE [--kind cv|letter|note] | remove NAME
     python jobs.py draft profile | criteria ["what I am looking for, in my words"]
     python jobs.py accept profile | criteria        (takes the proposal as it stands; the page lets them edit it first)"""
-import json, os, re, shutil, subprocess, sys, time, zipfile
+import json, os, re, subprocess, sys, time, zipfile
 from xml.etree import ElementTree
 
 from . import ai, core as C, work
@@ -305,12 +305,6 @@ def proposal(which):
     return C.rj(os.path.join(PROPOSALS, which + ".json"), None)
 
 
-def keep_old(path):
-    if os.path.isfile(path):
-        os.makedirs(os.path.join(C.PROFILE, "before"), exist_ok=True)
-        shutil.copy(path, os.path.join(C.PROFILE, "before", f"{time.strftime('%Y%m%d-%H%M%S')} {os.path.basename(path)}"))
-
-
 def accept_profile(body=None):
     """the proposal (or the person's corrected version of it) becomes their facts, projects, style and layout"""
     if not proposal("profile"):
@@ -318,22 +312,17 @@ def accept_profile(body=None):
     p = {**(proposal("profile") or {}), **(body or {})}
     done = []
     if isinstance(p.get("facts"), dict) and p["facts"].get("name"):
-        keep_old(C.prof("facts.json"))
-        C.wj(C.prof("facts.json"), {"_": example("facts.json").get("_", ""), **{k: v for k, v in p["facts"].items() if k != "_"}, "updated": time.strftime("%Y-%m-%d"),
-                                    "source": "their documents: " + ", ".join(m["name"] for m in index())})
+        C.save_profile(C.prof("facts.json"), {"_": example("facts.json").get("_", ""), **{k: v for k, v in p["facts"].items() if k != "_"}, "updated": time.strftime("%Y-%m-%d"),
+                                              "source": "their documents: " + ", ".join(m["name"] for m in index())})
         done.append("facts")
     if isinstance(p.get("projects"), dict) and (p["projects"].get("projects") or p["projects"].get("interests")):
-        keep_old(C.PROJECTS)
-        C.wj(C.PROJECTS, {"_": example("projects.json").get("_", ""), **{k: v for k, v in p["projects"].items() if k != "_"}, "updated": time.strftime("%Y-%m-%d")})
+        C.save_profile(C.PROJECTS, {"_": example("projects.json").get("_", ""), **{k: v for k, v in p["projects"].items() if k != "_"}, "updated": time.strftime("%Y-%m-%d")})
         done.append("projects")
     if str(p.get("style") or "").strip():
-        keep_old(C.prof("style.md"))
-        with open(C.prof("style.md"), "w", encoding="utf-8", newline="\n") as f:
-            f.write("# Their own rules for a CV and a letter\n\n" + str(p["style"]).strip() + "\n")
+        C.save_profile(C.prof("style.md"), "# Their own rules for a CV and a letter\n\n" + str(p["style"]).strip() + "\n")
         done.append("style")
     if isinstance(p.get("layout"), dict) and p["layout"]:
-        keep_old(LAYOUT)
-        C.wj(LAYOUT, {**C.rj(LAYOUT, {}), **p["layout"]})
+        C.save_profile(LAYOUT, {**C.rj(LAYOUT, {}), **p["layout"]})
         done.append("layout")
     if not done:
         raise C.Refused("nothing to accept: the draft has no name in its facts")
@@ -356,13 +345,12 @@ def accept_criteria(body=None):
         raise C.Refused("this draft cannot be accepted yet: it does not say what you are looking for, or how to score it")
     C.cmd_setup(None)                                   # makes the profile folder from the examples when it is not there
     c = C.criteria()
-    keep_old(C.prof("criteria.json"))
     blank = example("criteria.json")
     for k in ("experience", "location_rule", "places", "search_places", "linkedin_places", "linkedin_searches", "searches", "title_any", "not", "not_companies", "exclude"):
         if c.get(k) == blank.get(k):                    # still the example's placeholder
             c[k] = "" if isinstance(blank.get(k), str) else []
     c.update({k: p[k] for k in CRITERIA_KEYS if k in p})
-    C.wj(C.prof("criteria.json"), c)
+    C.save_profile(C.prof("criteria.json"), c)
     try:
         os.remove(os.path.join(PROPOSALS, "criteria.json"))
     except OSError:

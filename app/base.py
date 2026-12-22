@@ -1,5 +1,5 @@
 """What everything else stands on: where the person's data is, reading and writing it, and the profile."""
-import json, os, re, shutil, subprocess, sys, unicodedata
+import datetime as dt, json, os, re, shutil, subprocess, sys, threading, time, unicodedata
 
 from . import log, store
 from .posting import STATES
@@ -27,12 +27,33 @@ if os.environ.get("JOBS_HOST"):
         HOST = None
 
 
+class Refused(Exception):
+    pass
+
+
+def _free(do, *args):
+    """Windows refuses a file for the moment another program puts a new one in its place: asked again for up to half a second"""
+    for _ in range(25):
+        try:
+            return do(*args)
+        except PermissionError:
+            time.sleep(0.02)
+    return do(*args)
+
+
 def rj(path, default):
+    """a JSON file, or the default when there is none. One of THEIRS that is there and cannot be read is never taken for
+    an empty one: the next save would put the empty one in its place."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
+        with _free(lambda: open(path, encoding="utf-8-sig")) as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return default
+    except (OSError, ValueError) as ex:
+        if path not in THEIRS:
+            return default
+        where = f"line {ex.lineno}: {ex.msg}" if isinstance(ex, json.JSONDecodeError) else str(ex)[:160]
+        raise Refused(f"{path} cannot be read ({where}). Nothing was changed. Mend it, or put back a copy from {prof('before')}") from ex
 
 
 def _mend(s):
@@ -88,12 +109,46 @@ JSON_AGAIN = ("\n\nYOUR LAST ANSWER COULD NOT BE READ: {why}. Answer again with 
               "else. Inside a string write a quotation mark as \\\" and a line break as \\n; no comma before a closing bracket.")
 
 
-def wj(path, value):
+def _write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(value, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"            # its own: two who write at once do not write into each other's
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        _free(os.replace, tmp, path)
+    except OSError:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+        raise
+
+
+def wj(path, value):
+    _write(path, json.dumps(value, ensure_ascii=False, indent=1))
+
+
+def save_profile(path, value):
+    """something they said or chose, into a file of theirs (JSON, or text as it is): what it replaces is kept first, in
+    profile/before, the last thirty of each file. The app's own marks in those files (when a site was read, a question a
+    form asked) are written with wj: thirty of them would push out the copy that matters."""
+    there = None
+    if os.path.isfile(path):
+        if isinstance(value, str):
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
+                there = f.read()
+        else:
+            there = rj(path, None)
+        if there == value:
+            return
+        kept, name = prof("before"), os.path.basename(path)
+        os.makedirs(kept, exist_ok=True)
+        copy = lambda: os.path.join(kept, f"{dt.datetime.now():%Y%m%d-%H%M%S-%f} {name}")
+        to = copy()
+        while os.path.exists(to):                     # a clock may tick every 16 ms only
+            to = copy()
+        shutil.copy(path, to)
+        for old in sorted(x for x in os.listdir(kept) if x.partition(" ")[2] == name)[:-30]:
+            os.remove(os.path.join(kept, old))
+    _write(path, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=1))
 
 
 # Who this works for is not in this folder: facts, criteria, answers, projects and style live in the profile folder
@@ -108,10 +163,6 @@ LAYOUT = prof("layout.json")              # how their CV and letter look and are
 layout = lambda: rj(LAYOUT, {})
 ledger = lambda: store.every(LEDGER)
 save_ledger = lambda rows: store.save(LEDGER, rows)
-
-
-class Refused(Exception):
-    pass
 
 
 def fold(s):
@@ -152,3 +203,4 @@ def slug(s, n=40):
 
 BOARDS = prof("boards.json")
 BOARD_NOTES = prof("boards")
+THEIRS = {prof("facts.json"), prof("criteria.json"), ANSWERS, PROJECTS, LAYOUT, BOARDS, data("accounts.json"), data("rule.json")}      # what only they can give again

@@ -2,7 +2,7 @@
 import datetime as dt, html, json, os, re, time
 
 from . import log
-from .base import (BOARDS, BOARD_NOTES, Refused, criteria, fold, ledger, rj, wj)
+from .base import (BOARDS, BOARD_NOTES, Refused, criteria, fold, ledger, rj, save_profile, wj)
 from .postings import (key_of, plainly_not, put, twin_of)
 from .checks import (words)
 from .search import (feed_text, keep_new, plain)
@@ -173,11 +173,11 @@ def cmd_board(a):
             raise Refused("board add NAME --url https://... : the address of their search on that site, with its filters in it (a bookmark is exactly that)")
         key = slug_of(a.name)
         rows = [b for b in rows if b["key"] != key] + [{"key": key, "name": a.name.strip(), "url": a.url.strip(), "how": "", "added": dt.date.today().isoformat()}]
-        wj(BOARDS, rows)
+        save_profile(BOARDS, rows)
         return {"site": key, "saved": True, "next": f"jobs.py board read {key}: it tries the page by plain fetch first and says what to do when that is not enough"}
     if a.what == "remove":
         rows, b = board_of(a.name)
-        wj(BOARDS, [x for x in rows if x is not b])
+        save_profile(BOARDS, [x for x in rows if x is not b])
         return {"removed": b["key"]}
     rows, b = board_of(a.name)
     if a.what == "learn":

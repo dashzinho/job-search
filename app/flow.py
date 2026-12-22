@@ -246,8 +246,7 @@ def ask(text, lock, start_search):
                         c["min_fit"] = int(a["min_fit"])
                         changed.append(f"lowest fit now {int(a['min_fit'])}")
                     if changed:
-                        A.keep_old(C.prof("criteria.json"))
-                        C.wj(C.prof("criteria.json"), c)
+                        C.save_profile(C.prof("criteria.json"), c)
                         gone = C.sweep()
                         did.append("What you look for changed: " + "; ".join(changed) + "." + (f" {gone} postings on your list are passed over by that." if gone else ""))
             elif do == "rejudge":

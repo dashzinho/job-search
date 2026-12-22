@@ -16,12 +16,13 @@ import hmac, json, mimetypes, os, re, secrets, subprocess, sys, threading, time,
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
-from . import ai, assist as A, core as C, feeds, flow as F, geo as G, interview as I, log, sources as SRC, update as U, work, writer as W
+from . import ai, assist as A, core as C, feeds, flow as F, geo as G, interview as I, log, sources as SRC, store, update as U, work, writer as W
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
 LOCK = threading.RLock()        # one change at a time
 PROFILE_FILES = {"layout": "layout.json", "criteria": "criteria.json", "answers": "answers.json", "facts": "facts.json", "projects": "projects.json", "style": "style.md"}
+SWITCHES = ("auto", "mail")        # in criteria.json too, but set by routes of their own only: a page opened before a switch was turned must not turn it back
 
 
 class Bad(Exception):
@@ -176,31 +177,31 @@ def run_search(body):
 
 
 def profile_get():
-    out = {}
-    for k, n in PROFILE_FILES.items():
-        try:
-            t = open(C.prof(n), encoding="utf-8-sig").read()
-        except OSError:
-            t = ""
-        out[k] = t if n.endswith(".md") else (json.loads(t) if t.strip() else {})
-    return out
+    try:
+        with open(C.prof(PROFILE_FILES["style"]), encoding="utf-8-sig", errors="replace") as f:
+            style = f.read()
+    except FileNotFoundError:
+        style = ""
+    return {**{k: C.rj(C.prof(n), {}) for k, n in PROFILE_FILES.items() if k != "style"}, "style": style}
 
 
-def profile_put(which, body):
-    if which not in PROFILE_FILES:
+def profile_put(which, body, part=False):
+    """a part of the profile as the page sends it: whole, or (part) only the keys it changed, onto what is there by now"""
+    if which not in PROFILE_FILES or part and which in ("answers", "style"):
         raise Bad("no such part of the profile", 404)
-    os.makedirs(C.PROFILE, exist_ok=True)
     path = C.prof(PROFILE_FILES[which])
     if which == "style":
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(str(body.get("text") or ""))
+        C.save_profile(path, str(body.get("text") or ""))
         return {"saved": which}
-    value = body.get("value")
+    value, there = body.get("value"), C.rj(path, {})
     if not isinstance(value, dict):
         raise Bad("value must be an object")
+    if part:
+        value = {**there, **value}
     if which == "layout":
         value = {k: v for k, v in value.items() if k in ("design", "accent", "sections", "titles", "headline", "letter")}
     if which == "criteria":
+        value = {**{k: v for k, v in value.items() if k not in SWITCHES}, **{k: there[k] for k in SWITCHES if k in there}}
         for d in value.get("rubric") or []:
             if not isinstance(d, dict) or not d.get("key") or not isinstance(d.get("weight", 1), (int, float)):
                 raise Bad("each rubric dimension needs a key and a numeric weight")
@@ -212,7 +213,7 @@ def profile_put(which, body):
             raise Bad("the lowest fit to keep and the days before a follow-up are whole numbers")
         if not 0 <= value["min_fit"] <= 100:
             raise Bad("the lowest fit to keep is between 0 and 100")
-    C.wj(path, value)
+    C.save_profile(path, value)
     return {"saved": which, **({"passed_over": C.sweep()} if which == "criteria" else {})}
 
 
@@ -387,6 +388,8 @@ def api(method, path, q, body):
             return C.cmd_rejudge(NS(above=int(body.get("above") or 55)))
         if a == "profile" and len(seg) == 2 and method in ("PUT", "POST"):
             return profile_put(seg[1], body)
+        if a == "profile" and len(seg) == 2 and method == "PATCH":
+            return profile_put(seg[1], body, part=True)
         if a == "answers" and method == "POST":
             if body.get("question"):
                 return C.cmd_answers(NS(what="set-question", key=body["question"], value=[str(body.get("value") or "")], posting=""))
@@ -519,6 +522,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         self.handle_any("PUT")
 
+    def do_PATCH(self):
+        self.handle_any("PATCH")
+
     def do_DELETE(self):
         self.handle_any("DELETE")
 
@@ -595,6 +601,7 @@ def main(argv=()):
         raise SystemExit("no free port near " + str(port))
     SERVER["srv"] = srv
     url = f"http://127.0.0.1:{port}/"
+    store.snapshot(C.LEDGER, C.data("backup"))
     C.wj(C.data("server.json"), {"url": url, "port": port, "pid": os.getpid(), "started": int(time.time())})
     print(f"Job search is running at {url}  (close this window to stop)", flush=True)
     if "--no-open" not in argv:

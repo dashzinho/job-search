@@ -15,7 +15,7 @@ The app starts a round by itself once a day when they say so (settings.json "dai
 import datetime as dt, json, os, re, time
 from contextlib import contextmanager
 
-from . import ai, autopilot as P, core as C, essays, flow as F, log, resolve, work, writer as W
+from . import ai, autopilot as P, core as C, essays, flow as F, log, resolve, store, work, writer as W
 
 SETTINGS = C.data("settings.json")
 ROUNDS = C.data("rounds.json")
@@ -85,6 +85,7 @@ def go(limit=6, lock=None, note=lambda **k: None, by="by hand", look=True):
     with alone():
         began = {"at": time.strftime("%Y-%m-%d %H:%M"), "began": int(time.time()), "by": by}
         keep(began)
+        store.snapshot(C.LEDGER, C.data("backup"))
         log.note("round", f"began ({by})")
         did, trouble = {}, []
 

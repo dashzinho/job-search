@@ -1,7 +1,7 @@
 """After it is sent: the stages of an application, following up, the counts, and the answers forms ask for."""
 import datetime as dt, os, re
 
-from .base import (ANSWERS, DIR, Refused, STATES, criteria, find, ledger, rj, save_ledger, wj)
+from .base import (ANSWERS, DIR, Refused, STATES, criteria, find, ledger, rj, save_ledger, save_profile)
 from .applying import (rule_now)
 
 
@@ -119,12 +119,12 @@ def cmd_answers(a):
     if a.what == "set-question":
         own = rj(ANSWERS, {})
         own.setdefault("_questions", {})[" ".join(str(a.key or "").split())[:300]] = " ".join(a.value).strip()
-        wj(ANSWERS, own)
+        save_profile(ANSWERS, own)
         d = {**d, **own}
     elif a.what == "set":
         if (a.key not in d and not re.fullmatch(r"[a-z]+_level", a.key)) or a.key.startswith("_"):      # german_level, english_level...: only for those a form will ask
             raise Refused(f"no such answer: {a.key} (they are: {', '.join(k for k in d if k != '_')})")
         d[a.key] = " ".join(a.value).strip()
-        wj(ANSWERS, {**rj(ANSWERS, {}), a.key: d[a.key]})
+        save_profile(ANSWERS, {**rj(ANSWERS, {}), a.key: d[a.key]})
     return {"answers": {k: v for k, v in d.items() if not k.startswith("_")}, "missing": [k for k, v in d.items() if not k.startswith("_") and not str(v).strip()],
             "form_questions": d.get("_questions") or {}}

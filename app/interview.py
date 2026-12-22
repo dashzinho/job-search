@@ -377,13 +377,13 @@ def turn(text="", lock=None, files=None):
                 ans[k] = " ".join(str(v).split())[:300]
                 kept.append(k.replace("_", " "))
         if kept:
-            C.wj(C.ANSWERS, ans)
+            C.save_profile(C.ANSWERS, ans)
             did.append("kept: " + ", ".join(kept))
         f = C.facts()
         contact = {k: str(v).strip()[:200] for k, v in obj("contact").items()
                    if k in ("email", "phone", "location", "linkedin", "github") and str(v).strip() and C.fold(str(v).strip()) in C.fold(text)}
         if contact and f.get("name"):                  # only what they typed just now, and only into a profile that is theirs already
-            C.wj(C.prof("facts.json"), {**C.rj(C.prof("facts.json"), {}), **contact})
+            C.save_profile(C.prof("facts.json"), {**C.rj(C.prof("facts.json"), {}), **contact})
             did.append("kept: " + ", ".join(contact))
         # what a letter can draw on: kept only when the words are theirs
         pr, added = C.rj(C.PROJECTS, {}), []
@@ -396,23 +396,21 @@ def turn(text="", lock=None, files=None):
         if added:
             pr.pop("none", None)
             C.cmd_setup(None)
-            C.wj(C.PROJECTS, {**pr, "updated": time.strftime("%Y-%m-%d")})
+            C.save_profile(C.PROJECTS, {**pr, "updated": time.strftime("%Y-%m-%d")})
             did.append("kept for your letters: " + ", ".join(added))
         elif r.get("no_projects") is True and not (pr.get("projects") or pr.get("interests")):
             C.cmd_setup(None)
-            C.wj(C.PROJECTS, {**C.rj(C.PROJECTS, {}), "none": True})
+            C.save_profile(C.PROJECTS, {**C.rj(C.PROJECTS, {}), "none": True})
         rules = [" ".join(str(x).split())[:300] for x in r.get("rules") or [] if str(x).strip()][:8] if isinstance(r.get("rules"), list) else []
         if rules:
             try:
                 with open(C.prof("style.md"), encoding="utf-8-sig") as fh:
                     old = fh.read().rstrip()
-            except OSError:
+            except FileNotFoundError:
                 old = ""
             fresh = [x for x in rules if x.lower() not in old.lower()]
             if fresh:
-                A.keep_old(C.prof("style.md"))
-                with open(C.prof("style.md"), "w", encoding="utf-8", newline="\n") as fh:
-                    fh.write((old or "# Their own rules for a CV and a letter") + "\n" + "".join(f"\n- {x}" for x in fresh) + "\n")
+                C.save_profile(C.prof("style.md"), (old or "# Their own rules for a CV and a letter") + "\n" + "".join(f"\n- {x}" for x in fresh) + "\n")
                 did.append(f"kept {len(fresh)} rule{'s' if len(fresh) > 1 else ''} for your CV and letters")
         look, lay, ch = obj("look"), C.rj(A.LAYOUT, {}), []
         if look.get("design") in ("timeline", "classic", "compact") and look["design"] != lay.get("design"):
@@ -424,13 +422,13 @@ def turn(text="", lock=None, files=None):
         if str(look.get("letter_structure") or "").strip():
             lay.setdefault("letter", {})["structure"] = str(look["letter_structure"]).strip()[:1500]; ch.append("how your letters are built")
         if ch:
-            C.wj(A.LAYOUT, lay)
+            C.save_profile(A.LAYOUT, lay)
             did.append("look: " + ", ".join(ch))
         mail = str(r.get("accounts_allowed") or "").strip()
         if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", mail) and mail.lower() in said:
             c = C.rj(C.prof("criteria.json"), {})
             c["accounts_allowed"] = mail
-            C.wj(C.prof("criteria.json"), c)
+            C.save_profile(C.prof("criteria.json"), c)
             did.append("accounts may be made with " + mail)
         for s in r.get("sites") or []:
             if isinstance(s, dict) and re.match(r"https?://", str(s.get("url") or "")) and str(s.get("url")) in text:
@@ -445,7 +443,7 @@ def turn(text="", lock=None, files=None):
         elif r.get("no_own_sites") is True and "sources" in open_areas():
             c = C.rj(C.prof("criteria.json"), {})
             c["no_own_sites"] = True
-            C.wj(C.prof("criteria.json"), c)
+            C.save_profile(C.prof("criteria.json"), c)
         if r.get("draft_profile") is True and not work.running("draft-profile") and A.index():
             A.start("profile", lock)
             did.append(tr(d, DID["draft"]))

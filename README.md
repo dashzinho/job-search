@@ -164,7 +164,8 @@ The API, at `http://127.0.0.1:8770/api`. Every request carries the app's key as 
 | `GET /interview` · `POST /interview {text}` · `POST /interview/files {names}` | setting up by talking: the conversation, an answer, documents just added |
 | `GET /materials` · `POST /materials {name, data (base64) \| text, kind}` · `DELETE /materials/NAME` | their documents |
 | `POST /draft/profile` · `POST /draft/criteria {goal}` · `POST /accept/profile\|criteria` | proposals, and accepting them |
-| `GET /profile` · `PUT /profile/criteria\|answers\|facts\|projects\|style\|layout` | |
+| `GET /profile` · `PUT /profile/criteria\|answers\|facts\|projects\|style\|layout {value}` | a part of the profile, whole |
+| `PATCH /profile/criteria\|facts\|projects\|layout {value}` | only the keys sent; the rest stays as it is by then. The switches and the mailbox (`auto`, `mail` in the criteria) are not set by either |
 | `GET /preview/cv.pdf?design=&accent=` · `GET /preview/letter.pdf` | how their documents look |
 | `GET /sites` · `POST /sites` · `POST /sites/KEY/read` · `DELETE /sites/KEY` | job sites of their own |
 | `GET /accounts` · `POST /export` | accounts on careers sites · the Excel export |
@@ -177,9 +178,14 @@ screen). Only with such a check can a standing "send without asking" rule exist.
 
 Everything of yours is in `.job-search` in your user folder (or wherever `JOBS_HOME` points), never in the app's own folder: `jobs.db` (the postings, SQLite), `profile/`
 (facts, criteria, answers, projects, style, layout, your documents, your own sites), `accounts.json`, `sites/` (what
-was learnt about each careers site). Back that folder up and you have everything. Before a draft replaces part of
-your profile, the old file is copied to `profile/before/`. CVs and letters go to the folder named in your profile
+was learnt about each careers site). Back that folder up and you have everything. CVs and letters go to the folder named in your profile
 (`~/Documents/Job applications` unless you choose another; with `JOBS_HOME` set, an `applications` folder inside it).
+
+Getting something back: whenever part of your profile, your accounts or your rule changes, the file as it was is kept in
+`profile/before/`, with the day and time in its name (the last 30 of each). The postings are copied once a day to `backup/` (the
+last 7). To go back, stop the app and put that copy in the place of the file, under its plain name (`facts.json`, `jobs.db`; for
+`jobs.db`, delete `jobs.db-wal` and `jobs.db-shm` beside it). A profile file the app cannot read is never replaced: it says which
+line is wrong and changes nothing until you mend it or put a copy back.
 
 Giving the app to someone else: `python package.py` writes `dist/job-search.zip`; your data is not in this folder, so it cannot go in.
 

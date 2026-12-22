@@ -35,7 +35,7 @@ import argparse, datetime as dt, json, sys
 
 # Every part of the app reaches the others' functions through here (core.find, core.cmd_search, ...): each lives in the module named.
 from . import store
-from .base import (DIR, ROOT, HOME, data, LEDGER, STATES, HOST, rj, _mend, obj, JSON_AGAIN, wj, PROFILE, prof, facts, criteria, ANSWERS, PROJECTS,
+from .base import (DIR, ROOT, HOME, data, LEDGER, STATES, HOST, rj, _mend, obj, JSON_AGAIN, wj, save_profile, PROFILE, prof, facts, criteria, ANSWERS, PROJECTS,
     LAYOUT, layout, ledger, save_ledger, Refused, fold, find, python_with, PLAIN, slug, BOARDS, BOARD_NOTES)
 from .postings import (plainly_not, is_firm, sweep, key_of, FIRM_WORDS, firm, bare, same_title, twin_of, put, cmd_add, JUDGE_KEYS, rubric, fit_of, cmd_next,
     cmd_judge, cmd_rejudge)

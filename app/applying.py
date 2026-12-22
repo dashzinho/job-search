@@ -2,7 +2,7 @@
 import datetime as dt, os, re, shutil, subprocess, tempfile, time
 
 from .base import (ANSWERS, BOARDS, DIR, HOST, PROFILE, PROJECTS, Refused, criteria, data, facts, find, fold, ledger, prof, python_with, rj,
-    save_ledger, wj)
+    save_ledger, save_profile, wj)
 from .postings import (rubric)
 from .documents import (documents, jobs_folder)
 from . import feeds
@@ -74,7 +74,7 @@ def rule_here(a_day, days):
     their yes. Never called for an agent: an agent asks through cmd_allow, where a host program checks the yes."""
     n, days = max(1, min(10, int(a_day or 3))), max(1, min(45, int(days or 14)))
     until = dt.date.today() + dt.timedelta(days=days)
-    wj(RULE, {"on": True, "a_day": n, "until": until.isoformat(), "min_fit": int(criteria().get("min_fit", 70)), "since": time.strftime("%Y-%m-%d %H:%M"), "approved_by": "the person, in the app"})
+    save_profile(RULE, {"on": True, "a_day": n, "until": until.isoformat(), "min_fit": int(criteria().get("min_fit", 70)), "since": time.strftime("%Y-%m-%d %H:%M"), "approved_by": "the person, in the app"})
     return {"rule": rule_now(), "say": f"Done: up to {n} a day until {until:%A %d %B}, for postings judged a fit of {int(criteria().get('min_fit', 70))} or more."}
 
 
@@ -83,7 +83,7 @@ def cmd_allow(a):
     if a.what == "status":
         return {"rule": rule_now(), "say": "No standing rule: each application needs your yes." if not rule_now() else None}
     if a.what == "stop":
-        wj(RULE, {**rj(RULE, {}), "on": False, "stopped": time.strftime("%Y-%m-%d %H:%M")})
+        save_profile(RULE, {**rj(RULE, {}), "on": False, "stopped": time.strftime("%Y-%m-%d %H:%M")})
         return {"rule": None, "say": "Stopped. Nothing more is sent without your yes."}
     g = gate()
     if a.what in ("accounts", "answers"):                          # the two other things only they allow. Taking one back needs no yes.
@@ -118,7 +118,7 @@ def cmd_allow(a):
     what = g.take(a.confirm)
     if what.get("do") != "jobs-rule":
         raise Refused("that id is not a prepared rule: prepare it again")
-    wj(RULE, {"on": True, "a_day": what["a_day"], "until": what["until"], "min_fit": what["min_fit"], "since": time.strftime("%Y-%m-%d %H:%M"), "approved_by": getattr(g, "approved_by", "")[:200]})
+    save_profile(RULE, {"on": True, "a_day": what["a_day"], "until": what["until"], "min_fit": what["min_fit"], "since": time.strftime("%Y-%m-%d %H:%M"), "approved_by": getattr(g, "approved_by", "")[:200]})
     g.done({"rule": "jobs", "a_day": what["a_day"], "until": what["until"], "scheduled": "rule"})
     return {"rule": rule_now(), "say": f"Done: up to {what['a_day']} a day until {what['until']}."}
 
@@ -283,7 +283,7 @@ def cmd_account(a):
     rows = [x for x in rj(ACCOUNTS, []) if x.get("host") != h]
     rows.append({"host": h, "company": a.company, "login": a.login, "password": a.password_kept or "in Chrome's password manager (he set it)", "made": dt.date.today().isoformat(),
                  "made_by": a.made_by, "verified": bool(a.verified), "sign_in": a.sign_in or ""})
-    wj(ACCOUNTS, rows)
+    save_profile(ACCOUNTS, rows)
     return {"account": rows[-1]}
 
 
