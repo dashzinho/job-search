@@ -1,4 +1,4 @@
-"""Nothing invented: a CV or a letter compared, word by word, with the person's own facts."""
+"""Nothing invented: a CV or a letter compared, word by word, with the person's own facts. tests/claims.py measures how well."""
 import datetime as dt, re
 
 from .base import (ANSWERS, PROJECTS, fold, rj)
@@ -89,11 +89,32 @@ def special_tokens(text, de=False):
     return out
 
 
+# What a claim is made of besides names, in the three languages this was measured in (tests/claims.py): numbers written as
+# words, and words that say more of someone than their facts may (in charge, senior, certified, a degree, fluent).
+VALUES = [*range(2, 21), 30, 40, 50, 100]
+NUMBERS = {"en": "two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty hundred",
+           "fr": "deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize - - - vingt trente quarante cinquante cent",
+           "de": "zwei drei vier funf sechs sieben acht neun zehn elf zwolf dreizehn vierzehn funfzehn sechzehn siebzehn achtzehn neunzehn zwanzig dreissig vierzig funfzig hundert"}
+NUMBERS = {k: dict(zip(v.split(), VALUES)) for k, v in NUMBERS.items()}
+YEARS = r"(?:years?|months?|ans?|annees?|mois|jahre?n?|monate?n?)"
+MORE = {"in charge": {"en": r"led(?! to)|leads?(?! to)|leading(?! to)|manag(?:e|es|ed|ing)|head(?:ed|ing)|direct(?:ed|ing)|supervis(?:e|es|ed|ing)|own(?:ed|ing)|oversaw|oversee\w*|spearhead\w*|in charge|responsible for",
+                      "fr": r"dirig\w+|direction|encadr\w+|pilot(?:e|ee|es|er|age|ant)|manag(?:e|ee|er|ement)|supervis\w+|responsable|gere[er]?s?",
+                      "de": r"(?:projekt|team|stations|abteilungs|bereichs|gruppen)?leit(?:e|et|ete|eten|en|ung|er|erin)|geleitet|fuhr(?:e|te|en|ten)|gefuhrt|fuhrungskraft|verantwort\w+",
+                      "": r"\w*managers?|lead|head|chef\w*"},
+        "senior": {"en": r"senior|principal|chief|director|experts?|head of", "fr": r"seniors?|direct(?:eur|rice)|cheff?e?s?|expert\w*", "de": r"senior|leitende\w*|chef\w*|expert\w*"},
+        "certified": {"en": r"certif\w+|chartered|licen[cs]ed|accredited", "fr": r"certif\w+|agree\w*|accredite\w*", "de": r"zertifi\w+|zertifikat\w*|weiterbildung\w*|zugelassen\w*"},
+        "degree": {"en": r"degrees?|bachelor\S*|master's|masters?|phd|doctorate", "fr": r"diplom\w+|licence|doctorat|titulaire", "de": r"studium|studiert\w*|diplom\w*|promoviert\w*|promotion|doktor\w*",
+                   "": r"msc|bsc|mba|ma|ba|bts|but|universi\w+|hochschul\w*|ecole"},
+        "fluent": {"en": r"fluent\w*|native|bilingual", "fr": r"courant|couramment|bilingue|langue maternelle", "de": r"fliessend|verhandlungssicher\w*|muttersprach\w*|zweisprachig", "": r"c1|c2"}}
+TONGUES = [set(x.split()) for x in ("english anglais englisch ingles inglese", "german allemand deutsch aleman tedesco alemao", "french francais franzosisch frances francese",
+                                    "italian italien italienisch italiano", "spanish espagnol spanisch espanol spagnolo espanhol", "portuguese portugais portugiesisch portugues portoghese")]
+
+
 def supported(tok, corpus):
     t = re.sub(r"[^a-z0-9+#%]+", " ", fold(tok)).strip()
     if not t or t in COMMON_CAPS or fold(tok).replace("’", "'") in COMMON_CAPS:
         return True
-    forms = {t, t.rstrip("s"), t + "s", re.sub(r"(?:'s|’s)$", "", t)}
+    forms = {t, t.rstrip("s"), t + "s", re.sub(r"(?:'s|’s)$", "", t)} | {w for table in NUMBERS.values() for w, n in table.items() if str(n) == t}
     return any(f and f" {f} " in corpus for f in forms)
 
 
@@ -104,6 +125,83 @@ def unsupported(text, corpus, de=False):
             bad.append(tok)
         seen.add(fold(tok))
     return bad
+
+
+def said_more(text, corpus, lang):
+    """the numbers written as words, the languages and the words of rank or qualification in a text that the corpus does not bear out"""
+    t, bad = " " + re.sub(r"[^a-z0-9'+#%]+", " ", fold(text).replace("’", "'")) + " ", []
+    for m in re.finditer(r"(?<= )(\S+)(?= (\S+) )", t):
+        n = NUMBERS.get(lang, {}).get(m[1])
+        if n and (n > 2 or re.fullmatch(YEARS, m[2])) and not re.match(r"reasons?|things?|raisons?|choses?|grunde?|dinge?", m[2]) and not supported(str(n), corpus):
+            bad.append(m[1])
+    for group in MORE.values():
+        m = re.search(rf"(?<= )(?:{group[lang]})(?= )", t) if lang in group else None
+        if m and not re.search(rf"(?<= )(?:{'|'.join(group.values())})(?= )", corpus):
+            bad.append(m[0])
+    for tongue in TONGUES:
+        for w in tongue:
+            if f" {w} " in t:
+                level = rf"(?:\S+ ){{0,2}}(?:{'|'.join(MORE['fluent'].values())}) " if re.search(rf" (?:{MORE['fluent'].get(lang, '$^')}) ", t) else ""
+                if not re.search(rf" (?:{'|'.join(tongue)}) {level}", corpus):
+                    bad.append(w)
+    return bad
+
+
+# A sentence of a letter, clause by clause: is this one about what the person is, has or did (then every word of it must be
+# theirs), or about the company, the posting, a wish, something they lack (then it may use the posting's words)?
+CLAUSE = {"en": r"[,;:()–—]|\b(?:which|because|where|while|but|so that|that|and (?=(?:i|you|your|the|would)\b))",
+          "fr": r"[,;:()–—]|\b(?:parce que|car|mais|ou|dont|et (?=(?:je|vous|votre|vos|c'est|j')\b))|\bqu(?:e\b|')",
+          "de": r"[,;:()–—]|\b(?:weil|dass|aber|wo|und (?=(?:ich|sie|ihr\w*|würde|möchte)\b))"}
+THEIRS_TO_SAY = {"en": r"\b(?:you|your|yours|the (?:role|position|posting|job|company|vacancy))\b", "fr": r"\b(?:vous|votre|vos|le poste|l'annonce|l'offre|l'entreprise)\b",
+                 "de": r"\b(?:sie|ihr\w*|die stelle|der stelle|die ausschreibung|das unternehmen|ein haus)\b"}
+NO_CLAIM = {"en": r"\b(?:would|could|will|want|wish|hope|like to|eager|learn(?:ing)?|look(?:ing)? for\w*|attract\w*|excite\w*|interest\w*|curious|apply\w*|writ(?:e|ing) to|read|seen|saw|noticed|heard|if|not|never|no|yet)\b|\w'd\b|\wn't\b",
+          "fr": r"\b(?:voudrais|serais|aimerais|pourrais|souhait\w+|veux|envie|apprendr\w*|apprendre|attir\w+|interess\w+|curieu\w+|postul\w+|candidat\w*|lu|vu|remarque|si|pas|jamais|aucune?)\b",
+          "de": r"\b(?:mochte|wurde|konnte|will|werde|wunsch\w*|lernen|lerne|reizt|interess\w+|bewerb\w*|freue|gelesen|gesehen|gehort|wenn|nicht|nie|keine?\w?)\b"}
+OF_THEM = {"en": r"\b(?:i|i'm|i've|my|me|myself)\b|^\s*(?:with|as an?|after)\b", "fr": r"\b(?:je|mon|ma|mes|moi)\b|\b[jm]'\w+|^\s*(?:fort|forte|avec|en tant que|titulaire|apres)\b",
+           "de": r"\b(?:ich|mein\w*|mich|mir)\b|^\s*(?:mit|als|nach)\b"}
+
+
+def of_them(text, lang, else_so=False):
+    """the clauses of a text that say what the person is, has or did (else_so: also those that do not say of whom)"""
+    for sent in re.split(r"(?<=[.!?])\s+|\n+", str(text or "")):
+        parts = [p for p in re.split(CLAUSE[lang], sent, flags=re.I) if p.strip()]
+        kinds = []
+        for p in parts:
+            t = fold(p).replace("’", "'")
+            mine, theirs = re.search(OF_THEM[lang], t), re.search(THEIRS_TO_SAY[lang], t)
+            years = re.search(rf"\b(?:with|mit|avec|fort|forte|nach|after|apres)\b(?: \S+){{1,3}} {YEARS}\b", t)
+            kinds.append(True if years and not theirs else False if re.search(NO_CLAIM[lang], t) or theirs and not (mine and mine.start() < theirs.start()) else True if mine else None)
+        for i, (p, k) in enumerate(zip(parts, kinds)):
+            if k is None:                              # it does not say of whom: as those before it, else as the one after
+                before = [x for x in kinds[:i] if x is not None]
+                k = else_so or (all(before) if before else next((x for x in kinds[i:] if x is not None), False))
+            if k:
+                yield ("" if i == 0 else "x ") + p.strip()
+
+
+def claimed(text, own, posting, lang):
+    """what a letter or an answer says the person is, has or did that only the posting says, or nobody"""
+    if lang not in CLAUSE:
+        return []
+    named = own + corpus_of(posting.get("title"), posting.get("company"), posting.get("location"))
+    names = set(special_tokens(text, lang == "de")) - set(TELL.get(lang, "").title().split())      # asked of the whole text: a clause does not show which word began a sentence
+    bad = [w for p in of_them(unnamed(text, posting), lang) for w in [x for x in unsupported(p, named, lang == "de") if x in names] + said_more(p, own, lang)]
+    return list(dict.fromkeys(bad))
+
+
+def unnamed(text, posting):
+    """a text without the title and the company applied to: "a senior engineer" is a claim, "the Senior Engineer role" is not"""
+    for name in (posting.get("title"), posting.get("company")):
+        if name:
+            text = re.sub(re.escape(name), " ", text, flags=re.I)
+    return text
+
+
+def nearest(bullet, source):
+    """the bullet of theirs this one rewords, and any other it has taken in almost whole"""
+    w = words(bullet)
+    near = max(source, key=lambda s: len(words(s) & w), default="")
+    return [near] + [s for s in source if s != near and len(words(s) & w) >= 0.6 * max(1, len(words(s)))]
 
 
 def words(text):
@@ -146,6 +244,8 @@ def check_cv(cv, f, e=None):
     if cv.get("headline"):
         h = str(cv["headline"]).strip()
         bad = unsupported(h, all_corpus, de)
+        if out["language"] in CLAUSE:
+            bad += [w for p in of_them(unnamed(h, e or {}), out["language"], True) for w in said_more(p, corpus_of(f), out["language"])]
         if bad or len(h) > 650:
             problems.append(f"headline: {'not in his facts: ' + ', '.join(bad) if bad else 'longer than 650 characters'}")
         hf = fold(h)
@@ -169,13 +269,16 @@ def check_cv(cv, f, e=None):
                 bullets = r["bullets"]
             if not bullets and r["bullets"]:
                 problems.append(f"role {r['title']!r}: no bullets left (a role is never emptied)")
-            src_words, src_corpus = words(" ".join(r["bullets"])), corpus_of(r["bullets"], r["title"], x["employer"])
             for b in bullets:
-                bad = unsupported(b, src_corpus, de)
+                if b in r["bullets"]:
+                    continue
+                near = nearest(b, r["bullets"])
+                corpus = corpus_of(near, r["title"], x["employer"])
+                bad = unsupported(b, corpus, de) + said_more(b, corpus, out["language"])
                 w = words(b)
-                share = len(w & src_words) / len(w) if w else 1
+                share = len(w & words(" ".join(near))) / len(w) if w else 1
                 if bad:
-                    problems.append(f"role {r['title']!r}: \"{b[:70]}...\" says what this role's facts do not: {', '.join(bad)}")
+                    problems.append(f"role {r['title']!r}: \"{b[:70]}...\" says what their own bullet does not: {', '.join(bad)} (theirs: \"{near[0]}\")")
                 elif share < 0.5:
                     problems.append(f"role {r['title']!r}: \"{b[:70]}...\" is too far from anything he did in this role (reword his own bullets; do not write new ones)")
             roles.append({"title": r["title"], "period": r["period"], "bullets": [str(b).strip() for b in bullets]})
@@ -242,9 +345,12 @@ def left_out(cv, f, layout):
                   if v and k not in (*CONTACT, *SECTIONS, "sections", "_", "updated", "source")]
 
 
+NOT_THEIRS = "says of the person what their facts do not say (the posting asking for it does not make it theirs): "
+
+
 def check_letter(letter, f, posting):
     problems = []
-    corpus = corpus_of(f) + corpus_of(posting.get("title"), posting.get("company"), posting.get("location"), posting.get("text")) + corpus_of(rj(ANSWERS, {}).get("sign_off_name")) + corpus_of(rj(PROJECTS, {}))
+    own = corpus_of(f, rj(PROJECTS, {}), rj(ANSWERS, {}).get("sign_off_name"))
     paras = [str(p).strip() for p in letter.get("paragraphs") or [] if str(p).strip()]
     body = " ".join(paras)
     lang = str(letter.get("language") or "en").strip().lower()[:2]
@@ -268,9 +374,12 @@ def check_letter(letter, f, posting):
     for k in ("subject", "greeting", "closing"):
         if not str(letter.get(k) or "").strip():
             problems.append(f"letter: no {k}")
-    bad = unsupported(" ".join([str(letter.get("subject") or ""), body]), corpus, de)
+    bad = unsupported(" ".join([str(letter.get("subject") or ""), body]), own + corpus_of(*(posting.get(k) for k in ("title", "company", "location", "text"))), de)
     if bad:
         problems.append("letter: says what is neither in his facts nor in the posting: " + ", ".join(bad))
+    bad = [w for w in claimed(body, own, posting, lang) if w not in bad]
+    if bad:
+        problems.append("letter: " + NOT_THEIRS + ", ".join(bad))
     if posting.get("company") and fold(posting["company"]).split()[0] not in fold(body + " " + str(letter.get("subject"))):
         problems.append(f"letter: never names {posting['company']} (a letter that fits any company fits none)")
     if re.search(r"\b(?:passionate|passionné|passionnée|dynamic|synergy|hard[- ]working|team player|think outside|leidenschaftlich\w*|teamplayer|apaixonad\w+|apasionad\w+|appassionat\w+)\b", body, re.I):

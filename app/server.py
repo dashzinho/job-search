@@ -101,6 +101,7 @@ def posting(pid):
     folder = e.get("folder") or ""
     b["writing"] = W.STATE.get(e["id"])
     b["files"] = sorted(n for n in os.listdir(folder)) if folder and os.path.isdir(folder) else []
+    b["cv_beside_facts"] = C.beside_facts(e)
     b["site_notes"] = C.notes_of(C.host_of((e.get("apply") or {}).get("url") or e.get("url") or "")) or None if (e.get("apply") or {}).get("url") or e.get("url") else None
     return b
 

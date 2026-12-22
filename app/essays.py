@@ -38,11 +38,14 @@ def writable(q):
 
 def check(text, e):
     f = C.facts()
-    corpus = C.corpus_of(f) + C.corpus_of(C.rj(C.PROJECTS, {})) + C.corpus_of(e.get("title"), e.get("company"), e.get("location"), e.get("text"))
+    own = C.corpus_of(f, C.rj(C.PROJECTS, {}))
     problems = []
-    bad = C.unsupported(text, corpus, C.german(text))
+    bad = C.unsupported(text, own + C.corpus_of(*(e.get(k) for k in ("title", "company", "location", "text"))), C.german(text))
     if bad:
         problems.append("says what is neither in your facts nor in the posting: " + ", ".join(bad[:12]))
+    bad = [w for w in C.claimed(text, own, e, C.language_of(text)) if w not in bad]
+    if bad:
+        problems.append(C.NOT_THEIRS + ", ".join(bad[:12]))
     if re.search(FILLER, text, re.I):
         problems.append("filler words (passionate, dynamic, thrilled ...)")
     if re.search(r"https?://|www\.", text) and not all(u.rstrip(".,)") in json.dumps(f) for u in re.findall(r"(?:https?://|www\.)\S+", text)):

@@ -329,6 +329,9 @@ General rules (the tool checks most of them):
 - The letter: 3 to 5 paragraphs, 170 to 400 words, names the company. It is NOT the CV reworded: at most one
   paragraph on their work; the rest draws on `projects.json` (their own projects and interests, described as they
   are there; pick the two or three that answer what THIS posting asks and say how).
+- What the posting asks for is not theirs because it is asked: "I have 8 years of Kafka" is refused unless their facts
+  say so. Say what they have, or that they would be glad to learn it. A reworded bullet stays within the one it
+  rewords: no number, tool or rank ("led", "managed", "senior") taken from elsewhere.
 - Never an amount of money that is not in their CV, never a balance, an account or a position. No filler ("passionate", "dynamic").
   Anything about the company comes from the posting text only.
 - Then `jobs.py style`: the person's own rules for both documents. They apply to every CV and letter and win over

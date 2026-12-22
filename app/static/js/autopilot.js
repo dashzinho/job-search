@@ -91,6 +91,14 @@ async function vAutopilot() {
         "Nothing is guessed: what is typed comes from your profile, your answers, or an answer you accepted."].map((t) => h("li", {}, t))))];
 }
 
+// what the CV says in other words than their facts, each beside their own words, and what it leaves out
+function besideFacts(b) {
+  if (!b || !(b.reworded.length || b.not_printed.length)) return null;
+  return h("details", { style: "margin-top:10px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, `The CV beside your facts: ${b.reworded.length} reworded, ${b.not_printed.length} left out`),
+    b.reworded.map((x) => h("div", { class: "block small" }, h("div", { class: "muted" }, x.role), h("div", {}, x.now), h("div", { class: "ink2", style: "margin-top:4px" }, "Yours: " + x.was))),
+    b.not_printed.length ? h("ul", { class: "small ink2", style: "padding-left:18px" }, b.not_printed.map((x) => h("li", {}, x))) : null);
+}
+
 async function openPosting(id, again) {
   const panel = $("panel"), scroll = again && panel.querySelector(".body") ? panel.querySelector(".body").scrollTop : 0;
   let p;
@@ -106,7 +114,8 @@ async function openPosting(id, again) {
         : h("span", { class: "small muted" }, "Needs an AI: choose one under Profile, The AI."),
       !docs.length && !w.running && S.writer ? h("span", { class: "small muted" }, "From your facts only, checked word by word.") : null),
     !w.running && w.error ? h("p", { class: "small", style: "color:var(--bad);margin:10px 0 0" }, w.error) : null,
-    !w.running && (w.refused || []).length ? h("ul", { class: "small muted", style: "margin:6px 0 0;padding-left:18px" }, w.refused.slice(0, 6).map((x) => h("li", {}, x))) : null) : null;
+    !w.running && (w.refused || []).length ? h("ul", { class: "small muted", style: "margin:6px 0 0;padding-left:18px" }, w.refused.slice(0, 6).map((x) => h("li", {}, x))) : null,
+    !w.running && docs.length ? besideFacts(p.cv_beside_facts) : null) : null;
   if (w.running) { clearTimeout(writeT); writeT = setTimeout(() => { if (panel.classList.contains("on") && panel.dataset.id === p.id) openPosting(p.id, true); }, 2500); }
   panel.dataset.id = p.id;
   const facts = h("dl", { class: "kv" }, h("dt", {}, "Status"), h("dd", {}, p.state === "applied" ? stageChip(p) : stateChip(p.state)), h("dt", {}, "How to apply"), h("dd", {}, viaChip(p)),

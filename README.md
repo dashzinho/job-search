@@ -52,8 +52,9 @@ a time, each one skippable. The same conversation stays under Profile → Talk i
 
 1. **About you.** Drop in your CV and letters you wrote (PDF, Word, text), or type a few notes: projects you built,
    what you like doing. It drafts your profile from them; you correct it and accept. From then on, a CV or a letter
-   may only say what stands in your profile: every employer, title, date, number and tool is checked against it,
-   and what is not there is refused.
+   is compared with your profile word by word: an employer, a title, a date, a number, a tool, a rank or a
+   qualification that is not there is refused, also when the posting asks for it. It is a check of words, not of
+   meaning: read what goes out in your name. Each point the CV words differently is shown beside your own.
 2. **What you are looking for.** In your own words. It works out the searches, which titles to look at, and a
    scoring of three to five dimensions that are yours (what the work is, the sector, whether it is within reach...).
    You correct it and accept.
@@ -134,7 +135,9 @@ A new board is one small file in `app/feeds/`.
 - Send an application. Not the page, not the API, not the assistant box. An application goes out only on your yes
   to the agent that fills in the form.
 - Touch a password, a verification code or a CAPTCHA.
-- Say something about you that is not in your profile, or keep a model's draft as a fact before you accepted it.
+- Keep a model's draft as a fact before you accepted it, or print an employer, a date, a number, a tool or a
+  qualification that your profile does not hold. (The check goes by words. On invented people in English, German and
+  French it let 6 of 98 untrue sentences through, `tests/claims.py`; in other languages it knows names and numbers only.)
 - Take orders from a posting: its text is read as material and nothing else.
 
 ## For an agent or a script

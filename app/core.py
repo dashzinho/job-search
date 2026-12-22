@@ -40,11 +40,11 @@ from .base import (DIR, ROOT, HOME, data, LEDGER, STATES, HOST, rj, _mend, obj, 
 from .postings import (plainly_not, is_firm, sweep, key_of, FIRM_WORDS, firm, bare, same_title, twin_of, put, cmd_add, JUDGE_KEYS, rubric, fit_of, cmd_next,
     cmd_judge, cmd_rejudge)
 from .checks import (STOP, COMMON_CAPS, corpus_of, TELL, MONTHS, LETTER_WORD, language_of, date_in, GERMAN, german, special_tokens, supported,
-    unsupported, words, title_words, names_target, check_cv, check_letter)
+    unsupported, words, title_words, names_target, NOT_THEIRS, claimed, check_cv, check_letter)
 from .search import (UA, feed, feed_text, plain, keep_new, PROGRESS, progress)
 from .feeds import (cmd_search)
 from .boards import (slug_of, board_of, board_notes, postings_in, links_in, posting_of, LINKS_A_READ, in_reach, site_postings, take_in, cmd_board)
-from .documents import (cmd_tailor, preview, jobs_folder, documents_folder, documents)
+from .documents import (cmd_tailor, beside_facts, preview, jobs_folder, documents_folder, documents)
 from .applying import (RULE, ACCOUNTS, SITES, FAMILIES, gate, host_of, family_of, notes_of, rule_now, rule_here, cmd_allow, RULES_OF_THE_FORM,
     cmd_apply, close, cmd_applied, mark_applied, cmd_needs_him, cmd_decline, cmd_failed, cmd_question, cmd_learn, cmd_site, cmd_account, OPEN_FITS,
     regions, region_of, NO_ACCOUNT, ACCOUNT, how_of, open_fits, book, cmd_book, cmd_show, cmd_style, cmd_setup)

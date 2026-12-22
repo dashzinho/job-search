@@ -6,7 +6,7 @@ HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
 os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
 os.environ["JOBS_HOME"] = HOME
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import ai as AI, assist as A, core as C, flow as F, interview as I, writer as W      # noqa: E402
+from app import ai as AI, assist as A, core as C, flow as F, interview as I, server, writer as W      # noqa: E402
 
 FACTS = {"name": "Sam Example", "location": "Lyon, France", "phone": "", "email": "sam@example.org", "linkedin": "",
          "experience": [{"employer": "Northwind", "place": "Lyon, France", "period": "2022 - Present",
@@ -246,6 +246,23 @@ class Documents(WithModel):
         C.wj(C.prof("facts.json"), {**FACTS, "sections": [{"title": "Certifications", "items": ["First aid"]}]})
         r = self.tailor({**CV, "sections": {"Certifications": ["First aid", "Scrum Master"], "Awards": ["Best"]}})
         self.assertEqual(r["refused"], ["section Certifications: not in the facts: Scrum Master", "section 'Awards': not one of the facts' own"])
+
+    def test_what_only_the_posting_asks_for_is_not_theirs(self):
+        e = {"title": "Data Analyst", "company": "Acme", "location": "Lyon", "text": "You have 8 years of experience with Kafka and Terraform, an AWS certification and a PhD. You will lead 20 engineers."}
+        lying = {**LETTER, "paragraphs": [*LETTER["paragraphs"], "I have 8 years of experience with Kafka and Terraform, an AWS certification and a PhD, and I have been leading 20 engineers. Thank you for reading this far."]}
+        told = C.check_letter(lying, FACTS, e)[1]
+        self.assertEqual(len(told), 1)
+        for w in ("8", "Kafka", "Terraform", "AWS", "certification", "PhD", "leading", "20"):
+            self.assertIn(w, told[0].split(": ")[2].split(", "))
+        honest = {**LETTER, "paragraphs": [*LETTER["paragraphs"], "You ask for 8 years with Kafka and Terraform. I do not have them, and I would be glad to learn both with a team of 20 engineers. Thank you for reading this far."]}
+        self.assertEqual(C.check_letter(honest, FACTS, e)[1], [])
+
+    def test_a_reworded_point_is_shown_beside_their_own(self):
+        r = self.tailor({**CV, "roles": {"Reporting Officer": ["Automated the monthly reporting with Python.", "Built dashboards for the sales team in SQL and Python."]}})
+        self.assertEqual(r.get("state"), "ready", r)
+        seen = server.posting(r["id"])["cv_beside_facts"]
+        self.assertEqual(seen["reworded"], [{"role": "Reporting Officer", "now": "Built dashboards for the sales team in SQL and Python.", "was": "Built dashboards in Python and SQL for the sales team."}])
+        self.assertEqual(seen["not_printed"], r["not_printed"])
 
     def test_two_pages_only_for_a_cv_and_only_when_they_chose_it(self):
         many = [f"Built dashboards in Python and SQL for the sales team, and automated the monthly reporting with Python {'again ' * 20}" for _ in range(28)]

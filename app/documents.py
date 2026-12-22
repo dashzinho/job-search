@@ -3,7 +3,7 @@ import datetime as dt, json, os, shutil, subprocess, tempfile, time
 
 from .base import (DIR, HOME, Refused, criteria, data, facts, find, layout, python_with, rj, save_ledger, slug, wj)
 from .feeds import (code)
-from .checks import (CONTACT, LETTER_WORD, check_cv, check_letter, left_out)
+from .checks import (CONTACT, LETTER_WORD, check_cv, check_letter, left_out, nearest)
 
 
 def look_of():
@@ -52,6 +52,17 @@ def cmd_tailor(a):
     save_ledger(rows)
     return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder, "not_printed": left_out(cv_data, f, layout()),
             "next": f"applying: jobs.py apply {e['id']} (the jobs skill, 'Applying'); `jobs.py page` shows them all"}
+
+
+def beside_facts(e):
+    """the CV written for a posting, beside their facts: what it says in other words than theirs, and what it leaves out"""
+    cv, f = rj(os.path.join(e["folder"], "cv.json"), None) if e.get("folder") else None, facts()
+    if not isinstance(cv, dict) or not f.get("experience"):
+        return None
+    data = check_cv(cv, f, e)[0]
+    own = {r["title"]: r["bullets"] for x in f["experience"] for r in x["roles"]}
+    return {"reworded": [{"role": r["title"], "now": b, "was": nearest(b, own[r["title"]])[0]} for x in data["experience"] for r in x["roles"] for b in r["bullets"] if b not in own[r["title"]]],
+            "not_printed": left_out(data, f, layout())}
 
 
 def preview(kind="cv", look=None):
