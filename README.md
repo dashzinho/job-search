@@ -186,7 +186,7 @@ Giving the app to someone else: `python package.py` writes `dist/job-search.zip`
 ## Tests
 
 ```
-python -m unittest discover tests
+python tests/run.py
 ```
 
 They run on GitHub too, on Windows, for every change.

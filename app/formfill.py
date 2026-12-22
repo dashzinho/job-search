@@ -197,8 +197,12 @@ def say(*a):
     print(*a, file=sys.stderr, flush=True)
 
 
+# A person's speed. Only the tests may go faster: without JOBS_STRICT the setting is ignored, so no real site is ever rushed.
+PACE = min(1.0, max(0.0, float(os.environ.get("JOBS_PACE") or 1))) if os.environ.get("JOBS_STRICT") else 1.0
+
+
 def nap(a, b):
-    time.sleep(random.uniform(a, b))
+    time.sleep(random.uniform(a, b) * PACE)
 
 
 class Form:
@@ -367,7 +371,7 @@ def do(form, f, d, p, ctx, files, look=False):
             loc.click(timeout=5000)
             nap(0.4, 0.9)
             if act == "type_pick" and not f.get("widget"):
-                loc.press_sequentially(d["value"].split(",")[0][:40], delay=random.randint(45, 95))
+                loc.press_sequentially(d["value"].split(",")[0][:40], delay=random.randint(45, 95) * PACE)
                 nap(1.0, 1.8)
             shown = options_shown(form)
             if not shown and act == "open":                         # no list after all: a plain box
@@ -410,7 +414,7 @@ def do(form, f, d, p, ctx, files, look=False):
             loc.click(timeout=5000)
             if d.get("date"):                                       # a box with a calendar behind it: a full date, then what the box made of it must be the same day
                 loc.fill("")
-                loc.press_sequentially(v, delay=random.randint(35, 80))
+                loc.press_sequentially(v, delay=random.randint(35, 80) * PACE)
                 nap(0.2, 0.4)
                 loc.press("Enter") if form.frame.locator('[class*="datepicker" i], [class*="calendar" i], [role="dialog"], [role="grid"]').count() else None
                 nap(0.2, 0.4)
@@ -423,7 +427,7 @@ def do(form, f, d, p, ctx, files, look=False):
                 loc.fill(v)
             else:
                 loc.fill("")
-                loc.press_sequentially(v, delay=random.randint(35, 80))
+                loc.press_sequentially(v, delay=random.randint(35, 80) * PACE)
             back = loc.input_value()
             same = A.fold(back) == A.fold(v) or (f.get("type") == "tel" or digits(v) and len(digits(v)) > 6) and digits(back).endswith(digits(v)[-7:])
             if not same:

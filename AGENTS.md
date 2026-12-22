@@ -30,7 +30,7 @@ anything is sent, their passwords).
 
 Everything of theirs is in `.job-search` in their user folder (`jobs.py setup` prints where), outside this folder. Do not copy any of it anywhere else, and do not commit it.
 
-Changing the app itself: the code is in `app/`, the tests run with `python -m unittest discover tests`.
+Changing the app itself: the code is in `app/`, the tests run with `python tests/run.py` (a minute; `--real-pace` fills the forms at a person's speed, as `python -m unittest discover tests` and GitHub do).
 
 How it is laid out. Each file says at its top what it is for; a file uses only those above it in this list.
 - `posting.py` what a posting is: every field it may have. A new field is added there first.
