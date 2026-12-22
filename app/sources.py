@@ -113,7 +113,7 @@ def suggest(note=lambda **k: None, lock=None):
                 name, url = " ".join(str(x["name"]).split())[:60], str(x["url"]).strip()
                 if re.search(r"linkedin\.|indeed\.|glassdoor\.", url) or url.rstrip("/").lower() in have or C.slug_of(name) in have or C.slug_of(name) in seen:
                     continue
-                if any(C.fold(n) in C.fold(name) for n in c.get("not_companies") or []):
+                if any(C.is_firm(n, name) for n in c.get("not_companies") or []):
                     continue
                 seen.add(C.slug_of(name))
                 named.append((kind, name, url))

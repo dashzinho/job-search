@@ -88,6 +88,20 @@ class Filter(unittest.TestCase):
         self.assertIn("employer", C.plainly_not("Planner", "Bern", company="Acme Consulting AG"))
         self.assertIn("outside", C.plainly_not("Planner", "Paris"))
 
+    def test_an_employer_is_ruled_out_by_whole_words(self):
+        for name, company, out in (("EY", "EY (Ernst & Young AG)", True), ("EY", "EY-Parthenon", True), ("Bain & Company", "Bain & Company", True), ("Zürich Re", "Zurich Re AG", True),
+                                   ("EY", "3rd-eyes analytics AG", False), ("EY", "Voegtlin - Meyer AG", False), ("Bain & Company", "Bain Capital", False), ("", "Any", False)):
+            self.assertEqual(C.is_firm(name, company), out, (name, company))
+        C.wj(C.prof("criteria.json"), {**C.criteria(), "not_companies": ["EY"]})
+        self.assertIn("employer", C.plainly_not("Planner", "Bern", company="EY"))
+        self.assertIsNone(C.plainly_not("Planner", "Bern", company="3rd-eyes analytics AG"))
+
+    def test_who_pays_a_contractor_is_not_the_job(self):
+        C.wj(C.prof("criteria.json"), {**C.criteria(), "not": ["payroll"]})
+        self.assertIsNone(C.plainly_not("Planner 100% (Contract through our external payroll partner, 12 months)", "Bern"))
+        self.assertIn("payroll", C.plainly_not("Payroll Specialist", "Bern"))
+        self.assertIn("payroll", C.plainly_not("Payroll Specialist (contract through our payroll partner)", "Bern"))
+
     def test_same_posting_from_two_boards_is_one(self):
         a, new_a = add("Planner Analyst (80-100%)", "Firm One SA", url="https://a.example/1")
         b, new_b = add("Planner Analyst", "Firm One", url="https://b.example/9")

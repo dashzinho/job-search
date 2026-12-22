@@ -5,16 +5,25 @@ from . import store
 from .base import (Refused, criteria, find, fold, ledger, save_ledger)
 
 
+PAID_THROUGH = re.compile(r"\bpayroll (partner|provider|company|firm)")          # who pays a contractor, not what the job is (linkedin_page.js has the same)
+
+
+def is_firm(name, company):
+    """is this employer the one named? Whole words only: EY is EY and EY-Parthenon, not 3rd-eyes or Meyer"""
+    n = fold(name).strip()
+    return bool(n) and re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", fold(company)) is not None
+
+
 def plainly_not(title, location, text="", searched=False, company=""):
     """a reason when the posting is plainly outside criteria.json (a role he excluded, a place outside the area), else None"""
     c = criteria()
-    t = " " + fold(title) + " "
+    t = " " + PAID_THROUGH.sub(" ", fold(title)) + " "
 
     def has(n):  # from the start of a word (ERP is not in "enterprise"); a short word or one written with a space after it only whole (AI is not in "airline")
         f = fold(n)
         return re.search(r"(?<![a-z])" + re.escape(f.strip()) + (r"(?![a-z])" if f.endswith(" ") or len(f.strip()) <= 3 else ""), t)
     for n in c.get("not_companies", []):
-        if fold(n) in fold(company):
+        if is_firm(n, company):
             return f"an employer you ruled out ({n})"
     for n in c.get("not", []):
         if has(n):

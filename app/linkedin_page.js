@@ -21,6 +21,7 @@
   };
   const seen = new Set(await load('seen')), kept = await load('jobs');
   const out = { listed: 0, known: 0, passed: 0, opened: [], left: 0 };
+  const isFirm = (w, company) => { const n = fold(w).trim(); return !!n && new RegExp('(^|[^a-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(fold(company)); };
   const has = (t, w) => { const f = fold(w), b = f.trim(); return new RegExp('(^|[^a-z])' + b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ((f.endsWith(' ') || b.length <= 3) ? '(?![a-z])' : '')).test(t); };
   const done = new Set();
   for (let pass = 0; pass < 10; pass++) {               // the list only holds the cards near what is on screen: read, scroll on, read again
@@ -33,8 +34,8 @@
     done.add(key); fresh++;
     out.listed++;
     if (seen.has(key)) { out.known++; continue; }
-    const t = fold(j.title);
-    if ((cfg.notco || []).some((w) => fold(j.company).includes(fold(w))) || cfg.not.some((w) => has(t, w.trim())) || !cfg.any.some((w) => has(t, w))) { seen.add(key); out.passed++; continue; }
+    const t = fold(j.title).replace(/\bpayroll (partner|provider|company|firm)/g, ' ');
+    if ((cfg.notco || []).some((w) => isFirm(w, j.company)) || cfg.not.some((w) => has(t, w.trim())) || !cfg.any.some((w) => has(t, w))) { seen.add(key); out.passed++; continue; }
     if (out.opened.length >= cfg.max || kept.length >= cfg.run) { out.left++; continue; }
     c.scrollIntoView({ block: 'center' }); c.click();
     let text = '', id = '';

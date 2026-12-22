@@ -37,7 +37,7 @@ import argparse, datetime as dt, json, sys
 from . import store
 from .base import (DIR, ROOT, HOME, data, LEDGER, STATES, HOST, rj, _mend, obj, JSON_AGAIN, wj, PROFILE, prof, facts, criteria, ANSWERS, PROJECTS,
     LAYOUT, layout, ledger, save_ledger, Refused, fold, find, python_with, PLAIN, slug, BOARDS, BOARD_NOTES)
-from .postings import (plainly_not, sweep, key_of, FIRM_WORDS, firm, bare, same_title, twin_of, put, cmd_add, JUDGE_KEYS, rubric, fit_of, cmd_next,
+from .postings import (plainly_not, is_firm, sweep, key_of, FIRM_WORDS, firm, bare, same_title, twin_of, put, cmd_add, JUDGE_KEYS, rubric, fit_of, cmd_next,
     cmd_judge, cmd_rejudge)
 from .checks import (STOP, COMMON_CAPS, corpus_of, TELL, MONTHS, LETTER_WORD, language_of, date_in, GERMAN, german, special_tokens, supported,
     unsupported, words, title_words, names_target, check_cv, check_letter)
