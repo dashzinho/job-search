@@ -317,6 +317,7 @@ class Api(unittest.TestCase):
         self.assertEqual(code, 400)
         code, _ = self.call("/api/profile/criteria", "PUT", {"value": {**CRITERIA, "rubric": [{"name": "no key"}]}})
         self.assertEqual(code, 400)
+        self.assertEqual(self.call("/api/profile/criteria", "PATCH", {"value": {"min_fit": 65}})[0], 200)
         code, _ = self.call("/api/profile/criteria", "PUT", {"value": {**CRITERIA, "min_fit": 60}})
         self.assertEqual(code, 200)
         self.assertEqual(self.call("/api/summary")[1]["min_fit"], 60)

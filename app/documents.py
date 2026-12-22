@@ -2,7 +2,13 @@
 import datetime as dt, json, os, shutil, subprocess, tempfile, time
 
 from .base import (DIR, HOME, Refused, criteria, data, facts, find, layout, python_with, rj, save_ledger, slug, wj)
-from .checks import (LETTER_WORD, check_cv, check_letter)
+from .feeds import (code)
+from .checks import (CONTACT, LETTER_WORD, check_cv, check_letter, left_out)
+
+
+def look_of():
+    """their layout; when they chose no paper, that of the country they look in"""
+    return {"paper": "letter" if code(criteria()) in ("US", "CA") else "a4", **layout()}
 
 
 def cmd_tailor(a):
@@ -22,7 +28,7 @@ def cmd_tailor(a):
     who = slug(f.get("name"), 30).replace("-", "_")
     cv_out, letter_out = os.path.join(folder, f"{who}_CV.pdf"), os.path.join(folder, f"{who}_{LETTER_WORD.get(letter_data.get('language'), 'Letter')}_{slug(e['company'], 24)}.pdf")
     job = os.path.join(tempfile.mkdtemp(prefix="jobs-"), "job.json")
-    wj(job, {"cv": cv_data, "cv_out": cv_out, "letter": letter_data, "letter_out": letter_out, "layout": layout()})
+    wj(job, {"cv": cv_data, "cv_out": cv_out, "letter": letter_data, "letter_out": letter_out, "layout": look_of()})
     r = subprocess.run([python_with("reportlab"), os.path.join(DIR, "render.py"), job], capture_output=True, text=True, encoding="utf-8", timeout=120)
     try:
         pages = json.loads(r.stdout.strip().splitlines()[-1])
@@ -36,14 +42,15 @@ def cmd_tailor(a):
             except OSError:
                 pass
         raise Refused(f"these letters cannot be printed with the fonts on this computer: {' '.join(missing)}. Install a font that has them (Arial, Liberation Sans or DejaVu Sans), or write them differently in the facts.")
-    over = [k for k, v in pages.items() if v > 1]
+    most = {"cv_pages": 2 if layout().get("pages") == 2 else 1, "letter_pages": 1}
+    over = [k for k, v in pages.items() if v > most[k]]
     if over:
-        return {"ok": False, "id": e["id"], "refused": [f"{k.split('_')[0]}: {pages[k]} pages (one page each: cut bullets or sentences)" for k in over], "next": "shorten and run tailor again"}
+        return {"ok": False, "id": e["id"], "refused": [f"{k.split('_')[0]}: {pages[k]} pages ({'one page' if most[k] == 1 else 'two pages'} at most: cut bullets or sentences)" for k in over], "next": "shorten and run tailor again"}
     wj(os.path.join(folder, "posting.json"), {k: e.get(k) for k in ("title", "company", "location", "url", "source", "text")})
     wj(os.path.join(folder, "cv.json"), cv_in); wj(os.path.join(folder, "letter.json"), letter_in)
     e.update({"state": "ready", "folder": folder, "cv": cv_out, "letter": letter_out, "tailored": int(time.time())})
     save_ledger(rows)
-    return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder,
+    return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder, "not_printed": left_out(cv_data, f, layout()),
             "next": f"applying: jobs.py apply {e['id']} (the jobs skill, 'Applying'); `jobs.py page` shows them all"}
 
 
@@ -53,12 +60,12 @@ def preview(kind="cv", look=None):
     if not (f.get("name") and f.get("experience")):
         raise Refused("a preview needs your facts first (your name and your experience)")
     cv_data, _ = check_cv({"headline": "Here go two sentences written for each posting: what you have done that proves you can do that role, and why you want it."}, f)
-    sample = {**{k: f.get(k) for k in ("name", "location", "phone", "email", "linkedin")}, "to": ["The company", "Its city"], "date": f"{(f.get('location') or '').split(',')[0]}, {dt.date.today():%d %B %Y}".strip(", "),
+    sample = {**{k: f.get(k) for k in CONTACT}, "to": ["The company", "Its city"], "date": f"{(f.get('location') or '').split(',')[0]}, {dt.date.today():%d %B %Y}".strip(", "),
               "subject": "Application: the role", "greeting": "Dear hiring team,", "closing": "Kind regards,",
               "paragraphs": ["This is how a letter of yours is laid out. Its words are written for each posting, from your facts and your own projects only, and checked against them before anything is drawn."] * 3}
     out = os.path.join(tempfile.mkdtemp(prefix="jobs-"), "preview.pdf")
     job = out + ".json"
-    wj(job, {"layout": {**layout(), **(look or {})}, **({"cv": cv_data, "cv_out": out} if kind == "cv" else {"letter": sample, "letter_out": out})})
+    wj(job, {"layout": {**look_of(), **(look or {})}, **({"cv": cv_data, "cv_out": out} if kind == "cv" else {"letter": sample, "letter_out": out})})
     r = subprocess.run([python_with("reportlab"), os.path.join(DIR, "render.py"), job], capture_output=True, text=True, encoding="utf-8", timeout=120)
     if not os.path.isfile(out):
         raise Refused("the preview could not be drawn: " + (r.stderr or r.stdout)[-300:])

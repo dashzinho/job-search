@@ -10,6 +10,8 @@ How they look is the person's `layout` (profile layout.json), every part optiona
     sections   which sections, in which order: ["experience", "education", "skills", "interests"]
     titles     what each section is called: {"experience": "PROFESSIONAL EXPERIENCE"}
     headline   false leaves the opening sentences out
+    pages      2 lets the CV run to a second page (a letter is always one)
+    paper      "letter" instead of A4
     letter     {"subject": false, "date": false} leave those lines out
 
 Needs reportlab (jobs.py runs this with a Python that has it). It only draws: what may be said is decided, and checked
@@ -19,12 +21,11 @@ from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_RIGHT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import Flowable, HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, Flowable, HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 L_MARGIN = R_MARGIN = 40
-AVAIL_W = A4[0] - L_MARGIN - R_MARGIN
 S_AFTER_HEADER, S_AFTER_HR, S_BETWEEN_SECTIONS, S_AFTER_SECTION_HEADER, S_BETWEEN_ITEMS = 5, 4, 8, 3, 2
 SECTIONS = ["experience", "education", "skills", "interests"]
 WORDS = {       # what the app itself prints on a CV, in the language the CV is written in
@@ -117,6 +118,9 @@ class Look:
         self.given = {s for s in SECTIONS if titles.get(s)}
         self.titles = {s: str(titles.get(s) or s.upper())[:40] for s in SECTIONS}
         self.headline = layout.get("headline") is not False
+        self.page = LETTER if layout.get("paper") == "letter" else A4
+        self.width = self.page[0] - L_MARGIN - R_MARGIN
+        self.two_pages = layout.get("pages") == 2
         letter = layout.get("letter") if isinstance(layout.get("letter"), dict) else {}
         self.letter_subject, self.letter_date = letter.get("subject") is not False, letter.get("date") is not False
         big = 1.06 if self.design["font"] == "serif" else 1          # Times runs smaller than Helvetica at the same size
@@ -169,6 +173,15 @@ class TimelineRoles(Flowable):
         self.total = sum(x[2] for x in self.layout) + self.ROW_GAP * (len(self.layout) - 1)
         return (aw, self.total)
 
+    def split(self, aw, ah):
+        """between two roles, when the page ends here"""
+        self.wrap(aw, ah)
+        n, room = 0, ah
+        while n < len(self.roles) and room >= self.layout[n][2]:
+            room -= self.layout[n][2] + self.ROW_GAP
+            n += 1
+        return [TimelineRoles(rs, self.w, self.look) for rs in (self.roles[:n], self.roles[n:])] if n else []
+
     def draw(self):
         c, y, dots = self.canv, self.total, []
         for i, (paras, hs, bh) in enumerate(self.layout):
@@ -198,11 +211,16 @@ def header(d, look):
             HRFlowable(width="100%", thickness=1, color=look.accent), Spacer(1, S_AFTER_HR)]
 
 
+def together(look):
+    """on a CV of two pages, a heading is not left alone at the foot of the first"""
+    return [CondPageBreak(75)] if look.two_pages else []
+
+
 def section(title, look):
     kind = look.design["section"]
     if kind == "band":
-        return [Band(title, AVAIL_W, look), Spacer(1, S_AFTER_SECTION_HEADER)]
-    return [Paragraph(escape(title), look.st["SectionRule" if kind == "rule" else "SectionColour"]), Spacer(1, 1.5),
+        return together(look) + [Band(title, look.width, look), Spacer(1, S_AFTER_SECTION_HEADER)]
+    return together(look) + [Paragraph(escape(title), look.st["SectionRule" if kind == "rule" else "SectionColour"]), Spacer(1, 1.5),
             HRFlowable(width="100%", thickness=0.6, color=colors.black if kind == "rule" else look.accent), Spacer(1, S_AFTER_SECTION_HEADER + 1)]
 
 
@@ -212,7 +230,7 @@ def esc_roles(roles):
 
 def two(left, right, look, left_style="RoleTitle"):
     """a title on the left, dates on the right, on one line"""
-    t = Table([[Paragraph(left, look.st[left_style]), Paragraph(right, look.st["SmallRight"])]], colWidths=[(AVAIL_W - 12) * 0.74, (AVAIL_W - 12) * 0.26])      # 12: the page frame pads every paragraph by 6 on each side
+    t = Table([[Paragraph(left, look.st[left_style]), Paragraph(right, look.st["SmallRight"])]], colWidths=[(look.width - 12) * 0.74, (look.width - 12) * 0.26])      # 12: the page frame pads every paragraph by 6 on each side
     t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
                            ("VALIGN", (0, 0), (-1, -1), "TOP")]))
     return t
@@ -221,15 +239,15 @@ def two(left, right, look, left_style="RoleTitle"):
 def roles(rs, look):
     rs = esc_roles(rs)
     if look.design["roles"] == "timeline":
-        return [TimelineRoles(rs, AVAIL_W, look)]
+        return [TimelineRoles(rs, look.width, look)]
     out = []
     for i, r in enumerate(rs):
         out += [Spacer(1, 4)] * bool(i) + [two(f"<b>{r['title']}</b>", r["period"], look)] + [Paragraph(f"• {b}", look.st["Bullet2"]) for b in r["bullets"]]
     return out
 
 
-def build(out, elements, title="", author=""):
-    doc = SimpleDocTemplate(out, pagesize=A4, leftMargin=L_MARGIN, rightMargin=R_MARGIN, topMargin=24, bottomMargin=18,
+def build(out, elements, look, title="", author=""):
+    doc = SimpleDocTemplate(out, pagesize=look.page, leftMargin=L_MARGIN, rightMargin=R_MARGIN, topMargin=24, bottomMargin=18,
                             title=title or "Document", author=author or "", subject=title or "", creator="")       # what a reader shows in its title bar, and a hiring system in its list
     doc.build(elements)
     return doc.page
@@ -262,6 +280,7 @@ def cv(d, out, layout=None):
                 if len(x["roles"]) == 1 and (x["roles"][0].get("period") or "") == (x.get("period") or ""):
                     x = {**x, "period": ""}            # one role with the employer's own dates: said once, under the role
                 where = " | ".join(v for v in (x.get("place"), x.get("period")) if v)
+                e += together(look)
                 if look.design["roles"] == "timeline":
                     e += [Paragraph(escape(x["employer"]), st["JobTitle"]), Spacer(1, S_BETWEEN_ITEMS), Paragraph(escape(where), st["Small"]), Spacer(1, S_AFTER_SECTION_HEADER)]
                 else:
@@ -282,7 +301,9 @@ def cv(d, out, layout=None):
                 said = str(v).strip().lower().startswith(str(k).strip().lower())        # "Hiking: Hiking in the Alps" says it twice
                 e += [Paragraph(escape(v) if said else f"<b>{escape(k)}:</b> {escape(v)}", st["BodySmall"]), Spacer(1, S_BETWEEN_ITEMS)]
             e += [Spacer(1, S_BETWEEN_SECTIONS - S_BETWEEN_ITEMS)]
-    return build(out, e, f"{d.get('name') or ''} - CV".strip(" -"), d.get("name") or "")
+    for s in d.get("sections") or []:                  # their own, after the others
+        e += section(s["title"].upper()[:60], look) + [Paragraph(f"• {escape(x)}", st["Bullet2"]) for x in s["items"]] + [Spacer(1, S_BETWEEN_SECTIONS)]
+    return build(out, e, look, f"{d.get('name') or ''} - CV".strip(" -"), d.get("name") or "")
 
 
 def letter(d, out, layout=None):
@@ -300,7 +321,7 @@ def letter(d, out, layout=None):
     e.append(Paragraph(escape(d["greeting"]), st["Letter"]))
     e += [Paragraph(escape(p), st["Letter"]) for p in d["paragraphs"]]
     e += [Spacer(1, 4), Paragraph(escape(d["closing"]), st["LetterPlain"]), Spacer(1, 22), Paragraph(escape(d.get("name") or ""), st["LetterPlain"])]
-    return build(out, e, " - ".join(x for x in (d.get("name"), d.get("subject")) if x), d.get("name") or "")
+    return build(out, e, look, " - ".join(x for x in (d.get("name"), d.get("subject")) if x), d.get("name") or "")
 
 
 if __name__ == "__main__":

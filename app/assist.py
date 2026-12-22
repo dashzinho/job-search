@@ -186,7 +186,9 @@ themselves. Answer with ONE JSON object and nothing else, no code fence:
 facts: everything true about them, in the exact shape of FACTS SHAPE below. Their own words: copy employers, titles,
   dates, degrees, numbers and tools exactly as their documents state them; keep their bullets, at most lightly
   cleaned. NEVER add, round, translate or improve anything; what the documents do not say is left empty. "interests"
-  is an object {"Name": "a sentence of theirs"} when their CV has such a section. Where FACTS NOW already holds
+  is an object {"Name": "a sentence of theirs"} when their CV has such a section. Any other section of their CV
+  (certifications, publications, volunteering, awards ...) goes in "sections": [{"title": "the heading THEIR CV uses",
+  "items": ["one line of it, as they wrote it", ...]}]; leave "sections" empty when there is none. Where FACTS NOW already holds
   something, keep it unless a document clearly says otherwise.
 projects: what a motivation letter can draw on besides the CV, in the shape of PROJECTS SHAPE: their own projects
   (side projects, open source, a thesis, competitions) and interests, each {"Name": "one or two sentences, from

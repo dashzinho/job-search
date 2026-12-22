@@ -127,6 +127,10 @@ def names_target(headline, title):
     return hit >= (len(tw) if len(tw) <= 2 else -(-2 * len(tw) // 3))
 
 
+CONTACT = ("name", "location", "phone", "email", "linkedin", "github")
+SECTIONS = ("experience", "education", "skills", "interests")
+
+
 def check_cv(cv, f, e=None):
     """(the full CV data to draw, problems). The tailored CV names roles by their exact titles and gives its own
     bullets; everything else comes from the facts. With the job entry e, a headline is required."""
@@ -135,7 +139,7 @@ def check_cv(cv, f, e=None):
     company = str((e or {}).get("company") or "")  # the target company may and should be named; only his own employers are refused
     all_corpus = corpus_of(f) + " " + " ".join(title_words(target)) + " " + corpus_of(company) + " "
     de = german(" ".join([str(cv.get("headline") or "")] + [str(b) for x in f.get("experience", []) for r in x["roles"] for b in r["bullets"]]))
-    out = {k: f.get(k) for k in ("name", "location", "phone", "email", "linkedin")}
+    out = {k: f.get(k) for k in CONTACT}
     out["language"] = "de" if de else language_of(" ".join([str(cv.get("headline") or "")] + [str(b) for x in f.get("experience", []) for r in x["roles"] for b in r["bullets"]]))
     if target and not str(cv.get("headline") or "").strip():
         problems.append(f"headline: missing; say what kind of role this is ({target}) in plain words and what he brings to it")
@@ -202,7 +206,40 @@ def check_cv(cv, f, e=None):
     its = f.get("interests") or {}
     # an interest asked for that his CV facts do not hold (one he only told for letters) is left out, not refused: nothing untrue can be printed
     out["interests"] = {k: its[k] for k in (keep if keep is not None else its) if k in its}
+    want, out["sections"] = cv.get("sections") or {}, []          # a section of their own (certifications, publications, ...): its lines as they are in the facts, or some of them
+    for s in f.get("sections") or []:
+        lines = want.get(s["title"], s["items"])
+        extra = [x for x in lines if x not in s["items"]]
+        if extra:
+            problems.append(f"section {s['title']}: not in the facts: {', '.join(map(str, extra))}")
+        if lines:
+            out["sections"].append({"title": s["title"], "items": list(lines)})
+    for t in want:
+        if t not in {s["title"] for s in f.get("sections") or []}:
+            problems.append(f"section {t!r}: not one of the facts' own")
     return out, problems
+
+
+def left_out(cv, f, layout):
+    """what their facts hold and this CV (checked: what check_cv gives) does not print, for whoever reads it before it goes"""
+    shown, out = [s for s in layout.get("sections") or [] if s in SECTIONS] or SECTIONS, []
+    if "experience" in shown:
+        for x, y in zip(f.get("experience") or [], cv["experience"]):
+            for r, s in zip(x["roles"], y["roles"]):
+                if len(s["bullets"]) < len(r["bullets"]):
+                    out.append(f"{r['title']}: {len(r['bullets']) - len(s['bullets'])} of {len(r['bullets'])} points")
+    out += [f"{s}: the whole section, your layout leaves it out" for s in SECTIONS if s not in shown and f.get(s)]
+    groups = [(k, v, cv["skills"].get(k, [])) for k, v in (f.get("skills") or {}).items()] if "skills" in shown else []
+    if "interests" in shown:
+        groups.append(("interests", f.get("interests") or {}, cv["interests"]))
+    printed = {s["title"]: s["items"] for s in cv["sections"]}
+    groups += [(s["title"], s["items"], printed.get(s["title"], [])) for s in f.get("sections") or []]
+    for name, has, prints in groups:
+        gone = [str(x) for x in has if x not in prints]
+        if gone:
+            out.append(f"{name}: {', '.join(gone)}")
+    return out + [f"{k}: a CV has no place for it; put it under \"sections\" in your facts" for k, v in f.items()
+                  if v and k not in (*CONTACT, *SECTIONS, "sections", "_", "updated", "source")]
 
 
 def check_letter(letter, f, posting):
@@ -239,7 +276,7 @@ def check_letter(letter, f, posting):
     if re.search(r"\b(?:passionate|passionné|passionnée|dynamic|synergy|hard[- ]working|team player|think outside|leidenschaftlich\w*|teamplayer|apaixonad\w+|apasionad\w+|appassionat\w+)\b", body, re.I):
         problems.append("letter: filler words (passionate, dynamic, team player ...): say what he did instead")
     date = date_in(lang)
-    out = {k: f.get(k) for k in ("name", "location", "phone", "email", "linkedin")}
+    out = {k: f.get(k) for k in CONTACT}
     out["language"] = lang
     out.update({"to": [str(x) for x in letter.get("to") or [posting.get("company") or ""] if str(x).strip()], "date": f"{(f.get('location') or '').split(',')[0]}, {date}".strip(", "),
                 "subject": str(letter.get("subject") or "").strip(), "greeting": str(letter.get("greeting") or "").strip(), "paragraphs": paras, "closing": str(letter.get("closing") or "").strip()})

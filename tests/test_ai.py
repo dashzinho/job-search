@@ -223,6 +223,46 @@ class Documents(WithModel):
         self.assertEqual(C.find(e["id"])[1]["state"], "fit")
         self.assertFalse(C.find(e["id"])[1].get("cv"))
 
+    def tailor(self, cv, letter=LETTER):
+        e = posting()
+        C.cmd_judge(NS(id=e["id"], fit=None, scores="work=9,reach=9", out="", why="good"))
+        for n, d in (("cv", cv), ("letter", letter)):
+            C.wj(C.data(n + ".json"), d)
+        return C.cmd_tailor(NS(id=e["id"], cv=C.data("cv.json"), letter=C.data("letter.json")))
+
+    def test_what_their_facts_hold_and_the_cv_does_not_print_is_said(self):
+        C.wj(C.prof("facts.json"), {**FACTS, "github": "https://github.com/sam", "publications": ["A paper"], "sections": [{"title": "Certifications", "items": ["Scrum Master", "First aid"]}]})
+        C.wj(C.LAYOUT, {"sections": ["experience", "skills", "interests"]})
+        r = self.tailor({**CV, "roles": {"Reporting Officer": ["Built dashboards in Python and SQL for the sales team."]}, "skills": {"Tools": ["SQL"]}, "interests": [], "sections": {"Certifications": ["Scrum Master"]}})
+        self.assertEqual(r.get("state"), "ready", r)
+        self.assertEqual(r["not_printed"], ["Reporting Officer: 1 of 2 points", "education: the whole section, your layout leaves it out", "Tools: Python", "interests: Running",
+                                            "Certifications: First aid", "publications: a CV has no place for it; put it under \"sections\" in your facts"])
+        import pypdf
+        for k in ("cv", "letter"):
+            self.assertIn("github.com/sam", pypdf.PdfReader(r[k]).pages[0].extract_text(), k)
+        self.assertIn("SCRUM MASTER", pypdf.PdfReader(r["cv"]).pages[0].extract_text().upper())
+
+    def test_a_section_says_only_what_the_facts_say(self):
+        C.wj(C.prof("facts.json"), {**FACTS, "sections": [{"title": "Certifications", "items": ["First aid"]}]})
+        r = self.tailor({**CV, "sections": {"Certifications": ["First aid", "Scrum Master"], "Awards": ["Best"]}})
+        self.assertEqual(r["refused"], ["section Certifications: not in the facts: Scrum Master", "section 'Awards': not one of the facts' own"])
+
+    def test_two_pages_only_for_a_cv_and_only_when_they_chose_it(self):
+        many = [f"Built dashboards in Python and SQL for the sales team, and automated the monthly reporting with Python {'again ' * 20}" for _ in range(28)]
+        C.wj(C.prof("facts.json"), {**FACTS, "experience": [{**FACTS["experience"][0], "roles": [{**FACTS["experience"][0]["roles"][0], "title": t, "bullets": many[:14]} for t in ("Reporting Officer", "Records Officer")]}]})
+        self.assertRegex(" ".join(self.tailor(CV)["refused"]), "cv: 2 pages .one page")
+        C.wj(C.LAYOUT, {"pages": 2})
+        self.assertEqual(self.tailor(CV).get("state"), "ready")
+
+    def test_letter_paper_where_it_is_used(self):
+        import pypdf
+        size = lambda: round(pypdf.PdfReader(io.BytesIO(C.preview("cv"))).pages[0].mediabox[3])
+        self.assertEqual(size(), 842)
+        C.wj(C.prof("criteria.json"), {**CRITERIA, "country": {"name": "Canada", "code": "CA"}})
+        self.assertEqual(size(), 792)
+        C.wj(C.LAYOUT, {"paper": "a4"})                                # what they chose wins
+        self.assertEqual(size(), 842)
+
     def test_every_design_fits_a_page(self):
         for design in ("timeline", "classic", "compact"):
             self.assertTrue(C.preview("cv", {"design": design, "accent": "#0a7d55"}).startswith(b"%PDF"), design)

@@ -46,8 +46,9 @@ The CV:
   Three or four sentences, 600 characters at most.
 - roles: keyed by the role titles exactly as written in the facts. A role you leave out keeps its bullets from the
   facts. Put first what the posting asks for; drop what does not matter to it. A bullet stays their own bullet,
-  reworded at most. It must all fit on ONE page.
-- skills and interests: only from the facts.
+  reworded at most. It must all fit in THE CV'S LENGTH.
+- skills and interests: only from the facts. The facts' own "sections" (certifications, ...) are printed as they are;
+  to keep only some lines of one, add "sections": {"<its title>": ["<line exactly as in the facts>"]}.
 
 The letter:
 - 3 to 5 paragraphs, 170 to 400 words in all, one page. It names the company by its full name as the posting gives it.
@@ -149,6 +150,7 @@ def brief(e):
     return "\n\n".join([RULES,
                         "THEIR OWN RULES:\n" + (style or "(none)"),
                         "THEIR LANGUAGES FOR LETTERS: " + ", ".join(langs),
+                        "THE CV'S LENGTH: " + ("two pages at most" if C.layout().get("pages") == 2 else "ONE page"),
                         "THE LETTER'S STRUCTURE:\n" + (structure or "(none of their own: the rules above)"),
                         "HOW THEY WRITE:\n" + (voice or "(no earlier letter given)"),
                         "THE FACTS:\n" + json.dumps(facts, ensure_ascii=False, indent=1),

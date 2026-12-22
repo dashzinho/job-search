@@ -23,7 +23,7 @@ const pairs = (obj, addLabel, ph) => { const list = Object.entries(obj).map(([k,
   return box; };
 
 function factsEditor(f, pr) {
-  f.experience = f.experience || []; f.education = f.education || []; f.skills = f.skills || {}; if (Array.isArray(f.interests) || !f.interests) f.interests = {};
+  f.experience = f.experience || []; f.education = f.education || []; f.skills = f.skills || {}; if (Array.isArray(f.interests) || !f.interests) f.interests = {}; f.sections = f.sections || [];
   pr.projects = pr.projects || {}; pr.interests = pr.interests || {};
   const bullets = (o) => h("textarea", { rows: Math.max(2, (o.bullets || []).length + 1), placeholder: "What you did, one line each", value: (o.bullets || []).join("\n"), oninput: (e) => { o.bullets = e.target.value.split("\n").map((x) => x.trim()).filter(Boolean); } });
   return h("div", {},
@@ -36,6 +36,7 @@ function factsEditor(f, pr) {
     h("h3", {}, "Education"), repeat(f.education, (x, del) => h("div", { class: "block" }, h("div", { class: "line" }, bind(x, "title", { placeholder: "School – Degree" }), bind(x, "period", { placeholder: "2018 – 2021", style: "flex:0 0 130px" }), h("button", { class: "btn quiet danger sm", onclick: del }, "✕")), bullets(x)), () => ({ title: "", period: "", bullets: [] }), "Add a degree"),
     h("h3", {}, "Skills"), h("div", { class: "hint" }, "Groups as your CV has them: Tools, Languages, …"), pairs(f.skills, "Add a group", "list"),
     h("h3", {}, "Interests on your CV"), pairs(f.interests, "Add an interest"),
+    h("h3", {}, "Other sections of your CV"), h("div", { class: "hint" }, "Certifications, publications, volunteering: a heading, and one line each, printed as you write them."), repeat(f.sections, (x, del) => h("div", { class: "block" }, h("div", { class: "line" }, bind(x, "title", { placeholder: "Certifications" }), h("button", { class: "btn quiet danger sm", onclick: del }, "✕")), bindList(x, "items", { rows: 3 })), () => ({ title: "", items: [] }), "Add a section"),
     h("h3", {}, "Your own projects"), h("div", { class: "hint" }, "What a letter can draw on besides your jobs: side projects, a thesis, things you built. A sentence or two each, in your words."), pairs(pr.projects, "Add a project"),
     h("h3", {}, "What you like and follow"), pairs(pr.interests, "Add one"));
 }
@@ -184,6 +185,7 @@ async function pLook(P) {
       h("button", { class: "btn sm", disabled: !on || i === L.sections.length - 1, "aria-label": "Move down", onclick: () => { [L.sections[i + 1], L.sections[i]] = [L.sections[i], L.sections[i + 1]]; paintOrder(); saveAndShow(); } }, "↓")); }));
   paintOrder();
   const check = (o, k, label) => h("label", { class: "flex", style: "cursor:pointer;margin:5px 0" }, h("input", { type: "checkbox", checked: o[k] !== false, onchange: (e) => { o[k] = e.target.checked; saveAndShow(); } }), label);
+  const pick = (k, options, now) => h("select", { onchange: (e) => { L[k] = options.find(([v]) => String(v) === e.target.value)[0]; saveAndShow(); } }, options.map(([v, n]) => h("option", { value: v, selected: v === now }, n)));
   const tabs = h("div", { class: "seg" }); const paintTabs = () => tabs.replaceChildren(...[["cv", "CV"], ["letter", "Letter"]].map(([k, n]) => h("button", { class: which === k ? "on" : "", onclick: () => { which = k; paintTabs(); show(); } }, n)));
   paintTabs();
   const ready = P.facts.name && (P.facts.experience || []).length;
@@ -192,6 +194,8 @@ async function pLook(P) {
     h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, "Design"), designs,
       field("Accent colour", h("input", { type: "color", value: L.accent, onchange: (e) => { L.accent = e.target.value; paintDesigns(); saveAndShow(); } })),
       h("h3", {}, "Sections of the CV"), h("div", { class: "hint" }, "Tick, rename and order them as you want them."), order,
+      field("Length of the CV", pick("pages", [[1, "One page"], [2, "Up to two pages"]], L.pages || 1), "A letter is always one page."),
+      field("Paper", pick("paper", [["a4", "A4"], ["letter", "Letter (US, Canada)"]], L.paper || (["US", "CA"].includes((P.criteria.country || {}).code) ? "letter" : "a4"))),
       check(L, "headline", "Open the CV with two sentences written for each posting"),
       h("h3", {}, "The letter"), check(L.letter, "subject", "A subject line"), check(L.letter, "date", "Place and date"),
       field("How your letters are built", h("textarea", { rows: 5, value: L.letter.structure || "", placeholder: "Paragraph by paragraph, e.g.\n1. Why this company and this role.\n2. One paragraph on my work.\n3. A project of mine that answers what they ask.\n4. A short close.", onchange: (e) => { L.letter.structure = e.target.value; saveAndShow(); } }), "Every letter follows this. Empty: three to five paragraphs, at most one about your jobs, the rest about your own projects.")),

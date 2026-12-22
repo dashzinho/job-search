@@ -40,6 +40,27 @@ class Pdf(unittest.TestCase):
         self.assertNotIn("Domains", text)
         self.assertIn("Languages", text)
 
+    def test_a_section_of_their_own_is_drawn_in_every_design(self):
+        more = {**CV, "github": "https://github.com/someone", "sections": [{"title": "Certifications", "items": ["First aid <2024>", "Wound care"]}]}
+        for design in render.DESIGNS:
+            out = os.path.join(tempfile.mkdtemp(), "cv.pdf")
+            render.cv(more, out, {"design": design})
+            text = pypdf.PdfReader(out).pages[0].extract_text()
+            for said in ("CERTIFICATIONS", "First aid <2024>", "Wound care", "github.com/someone"):
+                self.assertIn(said, text, design)
+
+    def test_two_pages_and_the_paper(self):
+        role = lambda n: {"title": f"Role {n}", "period": "2019", "bullets": ["Cared for patients on a ward, day and night, with a team of nurses and doctors. " * 2] * 4}
+        long = {**CV, "experience": [{"employer": "Clinic", "place": "Bern", "period": "2010 - 2019", "roles": [role(n) for n in range(8)]}]}
+        for design in render.DESIGNS:
+            out = os.path.join(tempfile.mkdtemp(), "cv.pdf")
+            self.assertEqual(render.cv(long, out, {"design": design, "pages": 2, "paper": "letter"}), 2, design)
+            pdf = pypdf.PdfReader(out)
+            self.assertEqual([round(x) for x in pdf.pages[0].mediabox[2:]], [612, 792])
+            first, second = (p.extract_text() for p in pdf.pages)
+            self.assertTrue("Role 0" in first and "Role 4" in first and "Role 7" in second, design)       # the roles are shared out, not pushed whole to the next page
+        self.assertEqual([round(x) for x in self.draw("classic").pages[0].mediabox[2:]], [595, 842])
+
     def test_western_text_keeps_the_built_in_fonts(self):
         self.assertEqual(render.Look({}, "André Müller, Genève").font, "Helvetica")
 

@@ -61,7 +61,9 @@ a time, each one skippable. The same conversation stays under Profile → Talk i
 4. **Where to look.** The built-in boards, and any site you already search on: paste the address of your search.
 
 Under Profile → Your CV and letter you choose how your documents look: three designs, your colour, which sections
-in which order and what they are called, and how your letters are built. If you gave it a CV, its sections and
+in which order and what they are called, and how your letters are built; whether the CV may run to two pages, and the paper (A4, or Letter where that is
+used). A CV can have sections of your own besides (certifications, publications, volunteering), and whatever your
+profile holds that a CV leaves out is said when it is written. If you gave it a CV, its sections and
 their order were taken from yours. A preview is drawn from your facts.
 
 ## Every day

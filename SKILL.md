@@ -308,7 +308,8 @@ folder when they want a spreadsheet.
 {"headline": "one or two short sentences about THEM: what they have done that proves they can do the role, and why they want it",
  "roles": {"<role title exactly as in facts.json>": ["bullet", "bullet"]},
  "skills": {"Tools": ["Python", "SQL"]},
- "interests": ["..."]}
+ "interests": ["..."],
+ "sections": {"<title of one of the facts' own sections>": ["lines of it, exactly as they are there"]}}
 ```
 
 ```json
@@ -321,6 +322,8 @@ General rules (the tool checks most of them):
   company; it never states their current title or employer. Three or four sentences, 600 characters at most.
 - A role left out keeps its bullets from `facts.json`. Put first what the posting asks for; drop what does not
   matter to it. A bullet stays their own bullet, reworded at most.
+- One page each; the CV may have two when `layout.json` says `"pages": 2`. `tailor` answers with `not_printed`: what
+  their facts hold and this CV leaves out. Read it; a certification the posting asks for belongs on the page.
 - The language of the posting when it is one of the person's languages (`criteria.json`, `languages`), German included;
   never translate a name, a title or a product.
 - The letter: 3 to 5 paragraphs, 170 to 400 words, names the company. It is NOT the CV reworded: at most one

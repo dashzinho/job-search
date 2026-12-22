@@ -199,7 +199,7 @@ def profile_put(which, body, part=False):
     if part:
         value = {**there, **value}
     if which == "layout":
-        value = {k: v for k, v in value.items() if k in ("design", "accent", "sections", "titles", "headline", "letter")}
+        value = {k: v for k, v in value.items() if k in ("design", "accent", "sections", "titles", "headline", "letter", "pages", "paper")}
     if which == "criteria":
         value = {**{k: v for k, v in value.items() if k not in SWITCHES}, **{k: there[k] for k in SWITCHES if k in there}}
         for d in value.get("rubric") or []:
