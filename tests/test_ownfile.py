@@ -83,6 +83,11 @@ class OwnFile(unittest.TestCase):
         C.wj(C.prof("criteria.json"), {"goal": "planning", "min_fit": 70, "folder": os.path.join(C.HOME, "applications")})
         self.out = os.path.join(tempfile.mkdtemp(prefix="jobs-test-"), "out.docx")
 
+    def tearDown(self):
+        for path in (C.LEDGER, C.LEDGER + "-wal", C.LEDGER + "-shm", C.LAYOUT):                      # the next tests start without them
+            if os.path.isfile(path):
+                os.remove(path)
+
     def write(self, body, cv=CV):
         path = made(body)
         data, problems = C.check_cv(cv, FACTS)
