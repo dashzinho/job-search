@@ -2,85 +2,76 @@
 // today: what is next. The page's scripts share one scope and load in the order of index.html; main.js starts it.
 // ============================================================== today: what is next
 function hello() { const hr = new Date().getHours(); return (hr < 5 ? "Good evening" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening") + (S.name ? ", " + S.name : "") + "."; }
-function row(p, extra) {
-  return h("div", { class: "row", onclick: () => openPosting(p.id) }, avatar(p.company),
-    h("div", { class: "who" }, h("div", { class: "t1" }, p.title), h("div", { class: "t2" }, p.company + (p.location ? " · " + p.location : ""))),
-    h("div", { class: "why c3" }, p.state === "applied" ? sentLine(p) : p.state === "needs_him" && p.needs ? "Needs you: " + p.needs : p.why || ""),
-    h("div", { class: "tags c3" }, p.state === "applied" ? stageChip(p) : [p.state !== "fit" ? stateChip(p.state) : null, viaChip(p)]),
-    h("div", { class: "c4", onclick: (e) => extra && e.stopPropagation() }, extra || null),
-    fitBox(p.fit));
+// a posting in a list: its title opens it on the page it belongs to, and the whole row is that link; what can be done at once stands beside it
+function row(p, actions, home = "jobs") {
+  return h("div", { class: "row", "data-id": p.id }, fitBox(p.fit),
+    h("div", { class: "who" }, h("a", { class: "t1", href: `#${home}/${p.id}` }, p.title), h("div", { class: "t2" }, [p.company, p.location].filter(Boolean).join(" · "))),
+    h("div", { class: "why" }, p.state === "applied" ? cap(sentLine(p)) : ["questions", "needs_you"].includes(p.next.key) ? cap(p.next.word) : p.why),
+    h("div", { class: "acts" }, actions));
 }
-function scoreBars(p) {
-  if (!p.scores) return null;
-  return h("div", { class: "bars" }, S.rubric.filter((d) => d.key in p.scores).map((d) => h("div", { class: "barline" }, h("span", {}, d.name || d.key), h("div", { class: "track" }, h("i", { style: `width:${p.scores[d.key] * 10}%` })), h("span", {}, p.scores[d.key]))));
+async function startSearch(region) { await api("search", "POST", { region, judge: true }); toast("Searching… this takes a few minutes"); await render(); pollSoon(); }
+
+const SETUP = [["about", "About you", "Give it your CV, letters you wrote, or a few notes. It drafts your profile; you correct it."],
+  ["want", "What you are looking for", "Say it in your own words. It works out the searches and how each posting is scored."],
+  ["applying", "What application forms ask", "Work permit, notice period, salary: asked once, used on every form."],
+  ["sources", "Where to look", "The built-in job boards, and any site you already search on."]];
+const openArea = (a) => (a === "sources" ? go("sources") : go("profile", a));
+function setupCard() {
+  const first = (SETUP.find(([a]) => areaOpen(a)) || [])[0];
+  return h("div", { class: "card" }, SETUP.map(([a, name, what], i) => { const left = areaOpen(a), now = first === a;
+    return h("div", { class: "step " + (left ? (now ? "now" : "") : "done") }, h("div", { class: "num" }, left ? i + 1 : "✓"),
+      h("div", { class: "body" }, h("h3", {}, name), h("div", { class: "small ink2" }, what)),
+      h("button", { class: "btn " + (now ? "primary" : ""), "aria-label": `${name}: ${left ? (now ? "start" : "open") : "change"}`, onclick: () => openArea(a) }, left ? (now ? "Start" : "Open") : "Change")); }));
 }
-function rowAction(p) {
-  if (p.state === "needs_him") return safeUrl(p.needs_at) ? h("a", { class: "btn sm", href: p.needs_at, target: "_blank", rel: "noopener noreferrer", onclick: (ev) => ev.stopPropagation() }, "Open the page") : null;
-  if (p.state === "ready") return h("div", { class: "flex", style: "gap:6px;flex-wrap:nowrap" }, button("Fill in the form", () => autoFill(p.id), "sm primary"), button("I applied", async () => { await api(`postings/${p.id}/applied`, "POST", {}); toast("Marked as applied"); render(); }, "sm"));
-  if (p.state === "fit" && S.writer) return writeBtn(p);
-  return null;
-}
-const writeBtn = (p, label) => { const w = (S.writing || {})[p.id]; return w ? spin("writing…") : button(label || "Write CV and letter", async () => { await api(`postings/${p.id}/write`, "POST"); toast("Writing: a minute or two"); await render(); pollSoon(); }, "sm"); };
 
 async function vToday() {
-  const c = S.counts, p0 = S.search;
-  const out = [h("div", { class: "tools" }, h("h1", { style: "margin:0" }, hello()), h("div", { class: "spacer" }),
-    p0.running ? spin(`Searching: ${p0.step || "…"} · ${p0.found} new`) : button("Find new jobs", () => startSearch(""), "primary"), h("button", { class: "btn", onclick: addPosting }, "Add a job I found")),
-    !p0.running && (p0.error || p0.done) ? h("p", { class: "small " + (p0.error ? "" : "muted"), style: p0.error ? "color:var(--bad)" : "" }, p0.error ? "The last search stopped: " + p0.error : "Last search " + new Date(p0.done * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) + (p0.say ? " · " + p0.say : "")) : null];
-  if (S.update && S.update.new) out.push(h("div", { class: "card flex", style: "gap:12px;margin-bottom:16px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" }, h("b", {}, "A new version is out"), h("div", { class: "small ink2" }, S.update.say + " Your data stays as it is.")),
-    S.update.how === "git" ? button("Update now", async () => { const r = await api("update", "POST"); toast(r.say); setTimeout(() => location.reload(), 6000); }, "primary")
-      : h("a", { class: "btn primary", href: S.update.download, target: "_blank", rel: "noopener" }, "Download it")));
-  const left = S.setup_to_do;
+  const c = S.counts, find = S.search, left = S.setup_to_do;
+  const out = [h("div", { class: "tools" }, h("h1", {}, hello()), h("div", { class: "spacer" }),
+    find.running ? spin(`Searching: ${find.step || "…"} · ${find.found} new`) : button("Find new jobs", () => startSearch(""), left.length ? "" : "primary"), h("button", { class: "btn", onclick: addPosting }, "Add a job I found")),
+    !find.running && find.error ? h("p", { class: "small bad" }, "The last search stopped: " + find.error)
+      : !find.running && find.done ? h("p", { class: "small muted" }, "Last search " + new Date(find.done * 1000).toLocaleString([], { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" }) + (find.say ? " · " + find.say : "")) : null];
+  if (S.update && S.update.new) out.push(h("div", { class: "card flex" }, h("div", { class: "who" }, h("b", {}, "A new version is out"), h("div", { class: "small ink2" }, S.update.say + " Your data stays as it is.")),
+    S.update.how === "git" ? button("Update now", async () => { const r = await api("update", "POST"); toast(r.say); setTimeout(() => location.reload(), 6000); }) : away("Download it", S.update.download, "btn")));
   if (left.length || S.proposals.length) {
-    const steps = [["about", "About you", "Give it your CV, letters you wrote, or a few notes. It drafts your profile; you correct it."],
-      ["want", "What you are looking for", "Say it in your own words. It works out the searches and how each posting is scored."],
-      ["applying", "What application forms ask", "Work permit, notice period, salary: asked once, used on every form."],
-      ["sources", "Where to look", "The built-in job boards, and any site you already search on."]];
-    const firstOpen = steps.find(([a]) => areaOpen(a));
-    out.push(h("p", { class: "ink2" }, S.writer ? "A few things to settle before it can look for you. Answer the questions on the right in your own words, or drop your CV there; or open a step and fill it in yourself." : "A few things to settle before it can look for you. About ten minutes."),
-      h("div", { class: "card" }, steps.map(([a, name, what], i) => { const open = areaOpen(a), now = firstOpen && firstOpen[0] === a;
-        return h("div", { class: "step " + (open ? (now ? "now" : "") : "done"), style: i ? "margin-top:16px" : "" }, h("div", { class: "num" }, open ? i + 1 : "✓"),
-          h("div", { class: "body" }, h("h3", {}, name), h("div", { class: "small ink2" }, what)),
-          h("button", { class: "btn " + (now ? "primary" : ""), onclick: () => (a === "sources" ? go("sources") : go("profile", a)) }, open ? (now ? "Start" : "Open") : "Change")); })));
-    if (S.writer && S.proposals.length) { const I = await api("interview"), after = async () => { await refresh(); await chat.load(); window.scrollTo(0, 0); await render(); };
+    out.push(h("p", { class: "ink2" }, S.writer ? "A few things to settle before it can look for you. Answer the assistant's questions in your own words, or drop your CV there; or open a step and fill it in yourself." : "A few things to settle before it can look for you. About ten minutes."), setupCard());
+    if (S.writer && S.proposals.length) { const mine = drawing, I = await api("interview"); if (mine !== drawing) return;
+      const after = async () => { await refresh(); await chat.load(); window.scrollTo(0, 0); await render(); };
       if (I.proposals.profile) out.push(profileProposal(I.proposals.profile, after)); else if (I.proposals.criteria) out.push(criteriaProposal(I.proposals.criteria, after)); }
     if (left.length > 3) return out;
   }
-  const R = S.round || {}, auto = (what, body) => async () => { const r = await api("autopilot/" + what, "POST", body || {}); toast(r.say || "Started. You can leave this page."); await render(); };
-  const later = [];
-  if (R.running) out.push(h("div", { class: "card", style: "margin-bottom:16px" }, spin("A round is under way: looking, scoring, writing, applying…")));
-  else if (R.at) out.push(h("div", { class: "card", style: "margin-bottom:16px" }, h("div", { class: "flex", style: "gap:12px" }, h("b", { style: "flex:1" }, "The last round"), h("span", { class: "small muted" }, R.at)),
-    h("p", { class: "ink2", style: "margin:6px 0 0" }, R.say), (R.needs_you || []).length ? h("div", { class: "flex", style: "gap:8px;flex-wrap:wrap;margin-top:10px" }, button("See what needs you", () => go("autopilot"), "sm")) : null));
-  else if (S.writer) later.push(h("h2", {}, "Every day"), h("div", { class: "card flex", style: "gap:12px" }, h("div", { style: "flex:1;min-width:220px" }, h("b", {}, "Let it work every day"), h("div", { class: "small ink2" }, "Once a day it looks for new jobs, scores them, writes the CV and the letter for the best ones and gets their forms ready. Nothing is sent unless you allow that separately.")),
-    button("Every day at 07:30", auto("daily", { at: "07:30" }), "sm"), button("Once, now", auto("run"), "sm")));
-  const d = await api("postings?state=fit,ready,needs_him&sort=fit&limit=400");
-  const needs = d.postings.filter((p) => p.state === "needs_him"), ready = d.postings.filter((p) => p.state === "ready"), fits = d.postings.filter((p) => p.state === "fit");
-  if (!needs.length && !ready.length && !fits.length && !c.new) out.push(h("div", { class: "empty" }, "Nothing on your shortlist yet. Press Find new jobs."));
+  const R = S.round || {}, d = await api("postings?state=fit,ready,needs_him&sort=fit&limit=1000");
+  if (R.running) out.push(h("div", { class: "card" }, spin("A round is under way: looking, scoring, writing, applying…")));
+  else if (R.at) out.push(h("div", { class: "card flex" }, h("div", { class: "who" }, h("b", {}, "The last round"), h("span", { class: "small muted" }, " " + R.at), h("div", { class: "small ink2" }, R.say))));
 
-  if (c.applied) { const sent = (await api("postings?state=applied&limit=1000")).postings;
-    const soon = sent.filter((p) => p.stage === "interview" && p.when && p.when >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.when < b.when ? -1 : 1));
-    const due = sent.filter((p) => p.follow_up_due);
-    if (soon.length) out.push(h("h2", {}, "Coming up"), h("div", { class: "list" }, soon.map((p) => row(p))));
-    if (due.length) out.push(h("h2", {}, "Worth a follow-up"), h("p", { class: "small ink2" }, `No news for ${S.follow_up_days} days or more. A short message often gets an answer.`),
-      h("div", { class: "list" }, due.map((p) => row(p, h("div", { class: "flex" }, button("I followed up", async () => { await api(`postings/${p.id}/stage`, "POST", { event: "followed up" }); toast("Noted"); render(); }, "sm"),
-        button("No answer", async () => { await api(`postings/${p.id}/stage`, "POST", { stage: "closed", outcome: "no answer" }); toast("Closed"); render(); }, "sm quiet")))))); }
+  const sent = c.applied ? (await api("postings?state=applied&limit=1000")).postings : [], due = sent.filter((p) => p.follow_up_due);
+  const soon = sent.filter((p) => p.stage === "interview" && p.when && p.when >= new Date().toISOString().slice(0, 10)).sort((a, b) => (a.when < b.when ? -1 : 1));
+  if (soon.length) out.push(h("div", { class: "bar" }, h("h2", {}, "Coming up")), h("div", { class: "list" }, soon.map((p) => row(p, null, "pipeline"))));
 
-  if (needs.length) out.push(h("h2", {}, "Waiting for you · " + needs.length), h("div", { class: "list" }, needs.map((p) => row(p, rowAction(p)))));
-  if (ready.length) out.push(h("h2", {}, "Ready to send · " + ready.length), h("p", { class: "small ink2" }, "The CV and the letter are written. Fill in the form, read it, send it."),
-    h("div", { class: "list" }, ready.map((p) => row(p, rowAction(p)))));
-  if (S.questions_open.length) out.push(h("div", { class: "card" }, h("b", {}, "A form asked something only you can answer: "), S.questions_open[0], " ", h("button", { class: "btn sm", onclick: () => go("profile", "applying") }, "Answer")));
+  // each stage with its first five, and what can be done with all of it; the rest is one press away in Jobs
+  const section = (key, { name, note } = {}) => {
+    const ps = d.postings.filter((p) => p.next.key === key), [, stage, about] = STAGES.find(([k]) => k === key);
+    if (!ps.length) return;
+    out.push(h("div", { class: "bar" }, h("h2", {}, name || stage, h("span", { class: "muted" }, " " + ps.length)), h("div", { class: "spacer" }), stageSteps(key, ps),
+      ps.length > 5 ? h("button", { class: "btn sm quiet", onclick: () => { ui.stage = key; go("jobs"); } }, `All ${ps.length}`) : null),
+      h("p", { class: "small ink2" }, note || about),
+      h("div", { class: "list" }, ps.slice(0, 5).map((p) => row(p, [nextStep(p), p.state === "ready" ? button("I applied", () => applied(p), "sm quiet") : null]))));
+  };
+  section("needs_you"); section("questions"); section("go"); section("to_check");
+  section("documents", { name: "Best fits", note: "Not decided yet: have the CV and the letter written, or open one and pass it over." });
+  section("by_hand");
+  const loose = S.questions_open.filter((q) => !d.postings.some((p) => (p.next.questions || []).some((x) => x.question === q)));          // asked by a form of a posting that is not open any more
+  if (loose.length) out.push(h("div", { class: "card flex" }, h("div", { class: "who" }, h("b", {}, "A form asked something only you can answer: "), loose[0]), h("button", { class: "btn sm", onclick: () => go("profile", "applying") }, "Answer")));
 
-  if (c.new) { const j = S.judging || {};
-    out.push(h("h2", {}, "New postings"), h("div", { class: "card flex" }, h("div", {}, h("b", {}, `${c.new} posting${c.new === 1 ? "" : "s"} wait to be scored`), h("div", { class: "small ink2" }, "Each is read and scored on your dimensions; the fits go to your shortlist.")), h("div", { class: "spacer" }),
-      j.running ? spin(j.step) : S.writer ? button("Score them", async () => { await api("judge", "POST"); await render(); pollSoon(); }, "primary") : null, h("button", { class: "btn quiet", onclick: () => go("judge") }, "By hand"),
-      !j.running && j.error ? h("div", { class: "small", style: "color:var(--bad);flex-basis:100%" }, j.error) : null)); }
+  if (due.length) { const moved = async (p, body, word) => { await api(`postings/${p.id}/stage`, "POST", body); toast(word); await render(); };
+    out.push(h("div", { class: "bar" }, h("h2", {}, "Worth a follow-up", h("span", { class: "muted" }, " " + due.length))), h("p", { class: "small ink2" }, `No news for ${S.follow_up_days} days or more. A short message often gets an answer.`),
+      h("div", { class: "list" }, due.map((p) => row(p, [button("I followed up", () => moved(p, { event: "followed up" }, "Noted"), "sm"), button("No answer", () => moved(p, { stage: "closed", outcome: "no answer" }, "Closed"), "sm quiet")], "pipeline")))); }
 
-
-  if (fits.length) { const top = fits.slice(0, 5);
-    out.push(h("div", { class: "flex", style: "margin-top:26px" }, h("h2", { style: "margin:0" }, "Best fits · write their CV and letter"), h("div", { class: "spacer" }),
-      S.writer && top.length > 1 ? button("Write for the top three", async () => { for (const p of fits.slice(0, 3)) if (!(S.writing || {})[p.id]) await api(`postings/${p.id}/write`, "POST").catch((e) => toast(e.message)); await render(); pollSoon(); }) : null,
-      h("button", { class: "btn quiet", onclick: () => go("shortlist") }, `All ${fits.length}`)),
-      h("div", { class: "list", style: "margin-top:10px" }, top.map((p) => row(p, S.writer ? writeBtn(p) : null)))); }
-
-  return [...out, ...later];
+  if (c.new) out.push(h("div", { class: "bar" }, h("h2", {}, "New postings", h("span", { class: "muted" }, " " + c.new))), h("div", { class: "card flex" }, h("div", { class: "who" }, h("div", {}, c.new === 1 ? "One posting waits to be scored" : c.new + " postings wait to be scored"),
+      h("div", { class: "small ink2" }, "Each is read and scored on your dimensions; the fits come to your jobs."), !S.judging?.running && S.judging?.error ? h("div", { class: "small bad" }, S.judging.error) : null),
+    scoreAll(), h("button", { class: "btn quiet", onclick: () => go("judge") }, "By hand")));
+  if (!d.postings.length && !c.new) out.push(h("div", { class: "empty" }, left.length ? "Your jobs appear here once it knows what to look for." : "No open job yet. Press Find new jobs."));
+  if (!R.at && !R.running && S.writer && !left.length) out.push(h("div", { class: "bar" }, h("h2", {}, "Every day")), h("div", { class: "card flex" }, h("div", { class: "who" }, h("b", {}, "Let it work every day"),
+      h("div", { class: "small ink2" }, "Once a day it looks for new jobs, scores them, writes the CV and the letter for the best ones and gets their forms ready. Nothing is sent unless you allow that separately.")),
+    button("Every day at 07:30", () => auto("autopilot/daily", { at: "07:30" }), "sm"), button("Once, now", () => auto("autopilot/run", {}, "Started. You can leave this page."), "sm quiet")));
+  return out;
 }

@@ -10,19 +10,20 @@
 <div class="shell">
   <aside class="rail">
     <div class="brand"><span class="logo">J</span><span class="lbl">Job search</span></div>
-    <nav id="nav"></nav>
+    <nav id="nav" aria-label="Pages"></nav>
     <div class="spacer"></div>
     <button class="railbtn" id="dockfab" title="Open or close the conversation" aria-label="The assistant"></button>
     <button class="railbtn" id="theme" title="Light or dark" aria-label="Light or dark"><span class="ic">&#9680;</span><span class="lbl">Light or dark</span></button>
   </aside>
-  <main id="main"></main>
+  <main id="main" tabindex="-1"></main>
   <aside class="dock" id="dock" aria-label="Assistant"></aside>
 </div>
-<div class="shade" id="shade"></div>
-<aside class="panel" id="panel" aria-label="Posting"></aside>
+<dialog id="panel" aria-label="A posting"><div class="detail" tabindex="-1" autofocus></div></dialog>
+<dialog id="sheet" aria-label="Before it is sent"></dialog>
 <div class="toast" id="toast" role="status"></div>
 <script src="/js/base.js"></script>
 <script src="/js/talk.js"></script>
+<script src="/js/posting.js"></script>
 <script src="/js/today.js"></script>
 <script src="/js/jobs.js"></script>
 <script src="/js/sources.js"></script>

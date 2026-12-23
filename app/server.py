@@ -64,7 +64,7 @@ def summary():
             "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
             "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
             "update": U.state(), "writer": ai.name(), "writer_here": bool(ai.name()) and ai.here(ai.chosen()[0]), "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
-            "round": last_round(), "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
+            "round": last_round(), "auto": auto_now(), "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
 
 
 def postings(q):
@@ -120,7 +120,7 @@ def set_state(pid, state, **more):
 def auto_now():
     """what the autopilot is doing now ("running": a posting id, "prepare", "session"...), and how the last thing ended"""
     s = work.STATE.get("auto") or {}
-    return {"running": s.get("what", "") if s.get("running") else "", "step": s.get("step", "") if s.get("step") != "starting" else "", "last": s.get("last")}
+    return {"running": s.get("what", "") if s.get("running") else "", "step": s.get("step", "") if s.get("step") != "starting" else "", "last": s.get("last"), "done": s.get("done") or 0}
 
 
 def run_auto(what, fn):

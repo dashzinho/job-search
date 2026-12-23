@@ -35,7 +35,7 @@ PROVIDERS = {
     "ollama": {"name": "Ollama", "kind": "local", "speaks": "ollama", "base": "http://127.0.0.1:11434",
                "get": "https://ollama.com/download", "what": "A model on this computer. Free, and nothing leaves it (its models ending in -cloud run at Ollama's, not here). Small models need more tries and score less surely."},
     "other": {"name": "Another server", "kind": "local", "speaks": "openai", "base": "http://127.0.0.1:1234/v1", "address": True, "key": "optional",
-              "what": "LM Studio, llama.cpp, vLLM or anything else that speaks the OpenAI way, by its address."},
+              "what": "LM Studio, llama.cpp, vLLM or anything else that speaks the OpenAI way, by its address. At an address outside your own network, what it reads goes there."},
 }
 SETTINGS = C.data("settings.json")
 USED = C.data("ai.json")

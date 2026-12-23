@@ -8,28 +8,29 @@ function working() {
   if ((S.sourcing || {}).running) out.push(spin("Looking for places that fit you: " + (S.sourcing.step || "…")));
   const w = Object.keys(S.writing || {}).length; if (w) out.push(spin(`Writing ${w === 1 ? "a CV and a letter" : w + " CVs and letters"}…`));
   for (const k of ["profile", "criteria"]) if ((S.drafts[k] || {}).running) out.push(spin(k === "profile" ? "Reading your documents…" : "Working out your search…"));
+  if (S.auto.running) out.push(spin((RUNS[S.auto.running] || "Filling a form") + (S.auto.step ? ": " + S.auto.step : "") + "…"));
   return out;
 }
-const anythingRunning = () => S && (S.search.running || (S.sourcing || {}).running || (S.judging || {}).running || Object.keys(S.writing || {}).length || ["profile", "criteria"].some((k) => (S.drafts[k] || {}).running));
-function assistant() {
-  if (!S.writer) return view === "today" ? h("div", { class: "card flex", style: "gap:12px;margin-bottom:16px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" }, h("b", {}, "Choose the AI it works with"), h("div", { class: "small ink2" }, "It scores jobs, writes your letters and talks with you. Your Claude or ChatGPT plan, a key, or a free model on this computer. Until then everything works by hand.")),
-    h("button", { class: "btn primary", onclick: () => go("profile", "ai") }, "Choose")) : null;
-  return null;
-}
+const anythingRunning = () => S && (S.auto.running || S.search.running || (S.sourcing || {}).running || (S.judging || {}).running || Object.keys(S.writing || {}).length || ["profile", "criteria"].some((k) => (S.drafts[k] || {}).running));
+const chooseAI = () => (S.writer || view !== "today" ? null : h("div", { class: "card flex" }, h("div", { class: "who" }, h("b", {}, "Choose the AI it works with"), h("div", { class: "small ink2" }, "It scores jobs, writes your letters and talks with you. Your Claude or ChatGPT plan, a key, or a free model on this computer. Until then everything works by hand.")),
+  h("button", { class: "btn", onclick: () => go("profile", "ai") }, "Choose")));
+// who gets to read what they write or drop here
+const whoReads = () => (!S.writer ? "Kept on this computer." : S.writer_here ? `Kept on this computer; ${S.writer} reads it here or on your own network.` : `Kept on this computer, and sent to ${S.writer} when it reads or writes for you.`);
 
+// a draft to accept: what they correct in it stays while the page is drawn again, and is gone once it is accepted
+const proposal = (which, value, draw) => editing("draft " + which, JSON.parse(JSON.stringify(value)), draw);
+const accept = async (which, body) => { await api("accept/" + which, "POST", body); delete edits["draft " + which]; delete edits[which === "profile" ? "facts" : "criteria"]; };
 function profileProposal(prop, after) {
-  const pf = JSON.parse(JSON.stringify(prop.facts || {})), pp = JSON.parse(JSON.stringify(prop.projects || {})); const st = { style: prop.style || "" };
-  return h("div", { class: "card proposal" }, h("h3", { style: "margin-top:0" }, "A draft of your profile"), h("p", { class: "small ink2" }, "Nothing is kept until you accept. Correct what is wrong: after this, only what stands here may be said about you."),
-    (prop.questions || []).length ? h("div", { class: "block" }, h("b", { class: "small" }, "Worth checking"), h("ul", { class: "small ink2", style: "margin:4px 0 0;padding-left:18px" }, prop.questions.map((q) => h("li", {}, q)))) : null,
-    factsEditor(pf, pp), h("h3", {}, "How you write (seen in your documents)"), bindArea(st, "style", { rows: 5 }),
-    h("div", { class: "flex", style: "margin-top:14px" }, button("Accept as my profile", async () => { if (!pf.name) throw new Error("Your name is missing."); await api("accept/profile", "POST", { facts: pf, projects: pp, style: st.style, layout: prop.layout || {} }); toast("Your profile is set"); await after(); }, "primary")));
+  return proposal("profile", { facts: prop.facts || {}, projects: prop.projects || {}, style: prop.style || "" }, (d) => h("div", { class: "card proposal" }, h("h3", {}, "A draft of your profile"), h("p", { class: "small ink2" }, "Nothing is kept until you accept. Correct what is wrong: after this, only what stands here may be said about you."),
+    (prop.questions || []).length ? h("div", { class: "block" }, h("b", { class: "small" }, "Worth checking"), h("ul", { class: "small ink2" }, prop.questions.map((q) => h("li", {}, q)))) : null,
+    factsEditor(d.facts, d.projects), h("h3", {}, "How you write (seen in your documents)"), bindArea(d, "style", { rows: 5, "aria-label": "How you write" }),
+    h("div", { class: "savebar" }, button("Accept as my profile", async () => { if (!d.facts.name) throw new Error("Your name is missing."); await accept("profile", { ...d, layout: prop.layout || {} }); toast("Your profile is set"); await after(); }, "primary"))));
 }
 function criteriaProposal(prop, after) {
-  const pc = JSON.parse(JSON.stringify(prop));
-  return h("div", { class: "card proposal" }, h("h3", { style: "margin-top:0" }, "A draft of your search and scoring"), h("p", { class: "small ink2" }, "From what you said. Nothing is kept until you accept; change anything that is not you."),
-    (prop.questions || []).length ? h("div", { class: "block" }, h("b", { class: "small" }, "It was not sure about"), h("ul", { class: "small ink2", style: "margin:4px 0 0;padding-left:18px" }, prop.questions.map((q) => h("li", {}, q))), h("div", { class: "hint" }, "Just correct the draft where the answer matters.")) : null,
-    criteriaEditor(pc), h("div", { class: "flex", style: "margin-top:14px" }, button("Accept", async () => { delete pc.questions; delete pc.made; await api("accept/criteria", "POST", pc); toast("Your search is set"); await refresh();
-      if (S.counts.fit + S.counts.skipped > 0 && confirm("Score the postings you already have again under this?")) { await api("rejudge", "POST", {}); await api("judge", "POST").catch(() => {}); } await after(); }, "primary")));
+  return proposal("criteria", prop, (d) => h("div", { class: "card proposal" }, h("h3", {}, "A draft of your search and scoring"), h("p", { class: "small ink2" }, "From what you said. Nothing is kept until you accept; change anything that is not you."),
+    (prop.questions || []).length ? h("div", { class: "block" }, h("b", { class: "small" }, "It was not sure about"), h("ul", { class: "small ink2" }, prop.questions.map((q) => h("li", {}, q))), h("div", { class: "hint" }, "Just correct the draft where the answer matters.")) : null,
+    criteriaEditor(d, true), h("div", { class: "savebar" }, button("Accept", async () => { const { questions, made, ...kept } = d; await accept("criteria", kept); toast("Your search is set"); await refresh();
+      if (S.counts.fit + S.counts.skipped > 0 && confirm("Score the postings you already have again under this?")) { await api("rejudge", "POST", {}); await api("judge", "POST").catch(() => {}); } await after(); }, "primary"))));
 }
 
 // ============================================================== the conversation: a column on the right of every page
@@ -42,10 +43,11 @@ function dockOpen(on) { document.body.classList.toggle("dock-open", on); localSt
 function buildDock() {
   const AREAS = [["about", "About you"], ["want", "What you want"], ["applying", "Forms"], ["sources", "Where to look"]];
   const steps = h("div", { class: "steps" }), talk = h("div", { class: "chat", "aria-live": "polite" }), chips = h("div", { class: "chips" }), work = h("div", { class: "working" }), hint = h("div", { class: "small muted" });
+  chat.foot = h("div", { class: "dockfoot" });
   chat.input = h("textarea", { rows: 1, "aria-label": "Your message" });
   chat.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chat.send(); } });
   chat.input.addEventListener("input", () => { chat.input.style.height = "auto"; chat.input.style.height = Math.min(160, chat.input.scrollHeight) + "px"; });
-  const pick = h("input", { type: "file", multiple: true, accept: ".pdf,.docx,.txt,.md", style: "display:none" });
+  const pick = fileInput((files) => take(files));
   const bubble = (t) => h("div", { class: "turn " + (t.who === "app" ? "app" : "you") + (t.event ? " event" : "") }, t.text, (t.did || []).length ? h("div", { class: "did" }, t.did.join(" · ")) : null);
   chat.paint = (force) => {
     const I = chat.I; if (!I) return;
@@ -76,31 +78,35 @@ function buildDock() {
     if (talkMode() === "about") {
       chat.said = text; chat.paint(true);
       try { chat.I = await api("interview", "POST", { text }); chat.busy = false; chat.said = ""; await refresh(); chat.paint(true); if (view === "today" || view === "profile" || view === "sources") { if (!typing()) await render(); } pollSoon(); }
-      catch (e) { chat.busy = false; chat.said = ""; chat.input.value = text; toast(e.message); chat.paint(true); }
+      catch (e) { chat.busy = false; chat.said = ""; chat.input.value = text; fail(e); chat.paint(true); }
     } else {
       const after = chat.I.turns.length; chat.local.push({ who: "you", text, after }); chat.paint(true);
       try { const r = await api("ask", "POST", { text }); chat.local.push({ who: "app", text: r.say || "Done.", did: r.did || [], after }); chat.busy = false; if (r.q) ui.q = r.q;
-        if (r.view && r.view !== view) go(r.view); else await render(); pollSoon(); }
+        const to = OLD[r.view] || r.view; if (to && to !== view) go(to); else await render(); pollSoon(); }
       catch (e) { chat.local.push({ who: "app", text: "That did not work: " + e.message, after }); chat.busy = false; }
       chat.paint(true);
     }
     chat.input.focus();
   };
-  const upload = async (files) => { if (!files.length || chat.busy) return; const names = []; chat.busy = true; chat.said = "Reading " + files.map((f) => f.name).join(", ") + "…"; chat.paint(true);
-    for (const f of files) { try { const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(f); }); await api("materials", "POST", { name: f.name, data }); names.push(f.name); } catch (e) { toast(f.name + ": " + e.message); } }
-    if (names.length) { try { chat.I = await api("interview/files", "POST", { names }); } catch (e) { toast(e.message); } }
-    chat.busy = false; chat.said = ""; pick.value = ""; await refresh(); chat.paint(true); if ((view === "today" || view === "profile") && !typing()) await render(); pollSoon(); };
-  pick.addEventListener("change", () => upload([...pick.files]));
+  const take = async (files) => {
+    if (!files.length || chat.busy) return;
+    chat.busy = true; chat.said = "Reading " + files.map((f) => f.name).join(", ") + "…"; chat.paint(true);
+    const names = await upload(files);
+    if (names.length) { try { chat.I = await api("interview/files", "POST", { names }); } catch (e) { fail(e); } }
+    chat.busy = false; chat.said = ""; pick.value = ""; await refresh(); chat.paint(true);
+    if ((view === "today" || view === "profile") && !typing()) await render();
+    pollSoon();
+  };
   const el = $("dock");
   el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("over"); });
   el.addEventListener("dragleave", (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove("over"); });
-  el.addEventListener("drop", (e) => { e.preventDefault(); el.classList.remove("over"); upload([...e.dataTransfer.files]); });
+  el.addEventListener("drop", (e) => { e.preventDefault(); el.classList.remove("over"); take([...e.dataTransfer.files]); });
   el.replaceChildren(
     h("div", { class: "dockhead" }, h("span", { class: "logo sm" }, icon("spark")), h("div", {}, h("b", {}, "Assistant"), hint), h("div", { class: "spacer" }),
       h("button", { class: "btn quiet sm", title: "Hide the conversation", "aria-label": "Hide the conversation", onclick: () => dockOpen(false) }, "✕")),
     steps, talk, work, chips,
     h("div", { class: "say" }, h("button", { class: "clip", title: "Add a file: your CV, letters, notes (PDF, Word, text)", "aria-label": "Add a file", onclick: () => pick.click() }, "+"), pick, chat.input, h("button", { class: "send", "aria-label": "Send", onclick: () => chat.send() }, "↑")),
-    h("div", { class: "dockfoot" }, "Kept on this computer. The AI you chose reads what you write here."),
+    chat.foot,
     h("div", { class: "dropnote" }, "Drop your files here"));
   $("dockfab").onclick = () => dockOpen(!document.body.classList.contains("dock-open"));
   $("dockfab").replaceChildren(icon("spark"), h("span", { class: "lbl" }, "Ask the assistant"));
@@ -110,6 +116,7 @@ chat.sync = () => {                       // after every look at the app: is the
   document.body.classList.toggle("has-dock", !!S.writer);
   if (!S.writer) return;
   if (!chat.el) { buildDock(); const saved = localStorage.getItem("jobs-dock"); document.body.classList.toggle("dock-open", (saved === null ? S.setup_to_do.length > 0 : saved === "1") && innerWidth >= 1100); }
+  chat.foot.textContent = whoReads();
   for (const [k, name] of [["search", "The search"], ["judging", "The scoring"]]) {             // work that just ended says how it went, in the conversation
     const w = S[k] || {}, was = chat["was-" + k];
     chat["was-" + k] = !!w.running;

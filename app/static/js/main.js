@@ -1,22 +1,22 @@
 "use strict";
 // keeping up with work under way, and the start. The page's scripts share one scope and load in the order of index.html; main.js starts it.
 // ============================================================== keeping up with work under way
-let pollT;
-const typing = () => document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && $("main").contains(document.activeElement) && true;
+let pollT, behind = false;
+// drawing a page again would take a field out from under the hand that types in it
+const typing = () => document.activeElement.matches("#main textarea, #main select, #main input:not([type=checkbox])");
 function pollSoon() { clearTimeout(pollT); pollT = setTimeout(tick, 2000); }
+const underWay = () => JSON.stringify([S.search.running, S.judging, S.sourcing, S.writing, S.drafts, S.counts, S.auto]);
 async function tick() {
-  const was = JSON.stringify([S.search.running, (S.judging || {}).running, Object.keys(S.writing || {}), S.drafts, S.counts]);
-  const looked = (S.sourcing || {}).running;
-  try { await refresh(); } catch (e) { return pollSoon(); }
-  if (looked && !(S.sourcing || {}).running && view === "sources" && !typing()) await render();
-  const now = JSON.stringify([S.search.running, (S.judging || {}).running, Object.keys(S.writing || {}), S.drafts, S.counts]);
-  const editing = (view === "profile" || view === "sources" || view === "judge") && !["profile", "criteria"].some((k) => JSON.parse(was)[3][k] && JSON.parse(was)[3][k].running && !(S.drafts[k] || {}).running);
+  const was = underWay();
+  try { await refresh(); } catch { return pollSoon(); }
   chat.sync();
-  if (was !== now && !$("panel").classList.contains("on") && !(editing && typing()) && !(editing && was.slice(0, 20) === now.slice(0, 20) && view !== "profile")) { if (!(view === "profile" && typing())) await render(); }
-  if (anythingRunning()) pollSoon();
+  behind = behind || was !== underWay();
+  if (behind && !typing() && view !== "judge") { behind = false; await render(); }
+  if (anythingRunning() || (behind && view !== "judge")) pollSoon();
 }
-setInterval(() => { if (!document.hidden && !anythingRunning() && !$("panel").classList.contains("on") && ["today", "shortlist", "pipeline"].includes(view) && !typing() && !chat.busy && !S.proposals.length) render(); }, 30000);   // an agent may be working on the same data
+setInterval(() => { if (S && !document.hidden && !anythingRunning() && !document.querySelector("dialog[open]") && ["today", "jobs", "pipeline"].includes(view) && !typing() && !chat.busy && !S.proposals.length) render(); }, 30000);   // an agent may be working on the same data
 
 $("theme").onclick = () => { const r = document.documentElement; const dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark"; localStorage.setItem("jobs-theme", r.dataset.theme); };
 if (localStorage.getItem("jobs-theme")) document.documentElement.dataset.theme = localStorage.getItem("jobs-theme");
-render().then(() => { if (anythingRunning()) pollSoon(); });
+[view, opened] = where(); if (view === "profile") { ui.tab = opened || ui.tab; opened = ""; }
+render().then(() => { if (S && anythingRunning()) pollSoon(); });
