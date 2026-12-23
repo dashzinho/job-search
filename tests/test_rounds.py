@@ -115,6 +115,13 @@ class Round(unittest.TestCase):
         self.assertNotIn("..", say)
         self.assertNotIn(": )", say)
 
+    def test_a_page_that_did_not_open_is_no_form(self):
+        self.look(); self.judge()
+        e = {**C.find(f"{1:012x}")[1], **self.files(), "state": "ready", "auto": {"at": "2026-01-01 10:00", "result": "failed", "why": "the page did not open: no such address"}}
+        self.assertEqual(P.stage_of(e), ("to_check", "the page did not open: no such address"))
+        e["auto"]["why"] = "no button to go on"
+        self.assertEqual(P.stage_of(e)[1], "its form was not understood: no button to go on")
+
     def test_a_round_that_can_look_nowhere_says_so(self):
         F.look = next(v for o, n, v in self.kept if n == "look")
         C.wj(C.prof("criteria.json"), {**CRITERIA, "searches": ["plumber"], "country": {"name": "United Kingdom", "code": "GB"}})

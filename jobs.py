@@ -61,7 +61,11 @@ def take_in(path):
     if not os.path.isfile(path):
         print(json.dumps({"ok": False, "error": f"there is no file {path}"}, ensure_ascii=True))
         sys.exit(1)
-    rows = json.load(open(path, encoding="utf-8-sig"))
+    try:
+        rows = json.load(open(path, encoding="utf-8-sig"))
+    except ValueError:
+        print(json.dumps({"ok": False, "error": f"{path} is not a ledger: import takes the JSON file of an older version, a CV goes in with `material add`"}))
+        sys.exit(1)
     rows = [e for e in rows if isinstance(e, dict) and e.get("id") and e.get("state")]
     core.ledger()                                   # what is here already, so only what differs is written
     n = store.save(core.LEDGER, rows)

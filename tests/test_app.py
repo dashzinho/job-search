@@ -467,6 +467,9 @@ class CommandLine(unittest.TestCase):
             r = self.run_it(*words)
             self.assertFalse(r["ok"], words)
             self.assertIn("gone.pdf", r["error"], words)
+        with open(gone, "w") as f:
+            f.write("a CV, not a ledger")
+        self.assertIn("material add", self.run_it("import", gone)["error"])
         self.assertNotIn("~", self.run_it("material", "add", "~/no-such-cv.pdf")["error"])
 
 

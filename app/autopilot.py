@@ -437,7 +437,8 @@ def stage_of(e, accounts=None):
     if e["state"] == "needs_him" and not e.get("form_questions"):
         return "needs_you", e.get("needs") or "needs you"
     if not e.get("form_checked") and not e.get("form_questions"):
-        return "to_check", "its form has not been looked at yet" if a.get("result") != "failed" else "its form was not understood: " + (a.get("why") or "")
+        why = a.get("why") or ""
+        return "to_check", "its form has not been looked at yet" if a.get("result") != "failed" else why if why.startswith("the page did not open") else "its form was not understood: " + why
     left = still_open(e)
     if left and limits()["answers"] == "checked":                 # a draft that passed its check goes unread, by their own switch
         ok = {q for q, d in (e.get("form_drafts") or {}).items() if isinstance(d, dict) and d.get("text") and not d.get("problems")}
