@@ -2,7 +2,8 @@
 
 The files are made here, in the shapes Word and LibreOffice write: bullets of a list and typed ones, cells, a text box
 with the second copy Word keeps for old programs, a word cut over several runs, a field filled in from elsewhere."""
-import json, os, sys, tempfile, unittest, zipfile
+import copy, json, os, sys, tempfile, unittest, zipfile
+from pathlib import Path
 from types import SimpleNamespace as NS
 from xml.sax.saxutils import escape
 
@@ -135,9 +136,32 @@ class OwnFile(unittest.TestCase):
 
     def test_the_last_paragraph_of_a_cell_stays(self):
         body = p(OPENING) + table(p(P1[0]), p(P1[1]), p(P1[2])) + "".join(map(p, P2)) + p("Tools: SAP, Excel, Python")
-        self.write(body)
+        _, (not_put, _) = self.write(body)
         with zipfile.ZipFile(self.out) as z:
             self.assertEqual(z.read(O.PART).count(b"<w:tc><w:tcPr/><w:p>"), 3)                      # no point can go: a cell without a paragraph is a broken file
+        self.assertEqual([t for t, _ in said(self.out)][1:4], [*CV["roles"]["Supply Planner"], P1[2]])      # the one left out stays, not the one that was reworded
+        self.assertEqual(len(not_put), 1)
+        self.assertIn(P1[2], not_put[0])
+        both = "Planned the monthly supply of 40 products in SAP, ran the weekly meeting between sales & production."
+        _, (not_put, _) = self.write(body, {"roles": {"Supply Planner": [both, P1[1]]}})
+        self.assertEqual([t for t, _ in said(self.out)][1:4], [both, P1[1], P2[0]])                  # two points made one: nothing of theirs is left to say in the third cell
+        self.assertIn("empty", not_put[0])
+
+    def test_the_same_title_at_two_employers(self):
+        facts = copy.deepcopy(FACTS)
+        facts["experience"][1]["roles"][0]["title"] = "Supply Planner"
+        C.wj(C.prof("facts.json"), facts)
+        path = made(SHAPES["a list"])
+        r = C.use_own_file("cv.docx")
+        self.assertEqual((r["found"], r["of"]), (5, 5))
+        data, problems = C.check_cv({}, facts)
+        self.assertEqual(problems, [])
+        self.assertEqual(O.write(path, self.out, facts, data), ([], 0))
+        self.assertEqual(said(self.out), said(path))
+        data["experience"][1]["roles"][0]["bullets"] = [P2[1]]
+        O.write(path, self.out, facts, data)
+        now = [t for t, _ in said(self.out)]
+        self.assertTrue(set(P1) <= set(now) and P2[1] in now and P2[0] not in now)
 
     def test_a_file_that_says_something_else_is_not_taken(self):
         made(file_of(lambda b: p(b if b == P2[0] else "Something I did years ago, in other words: " + b[:20])), "old.docx")
@@ -174,6 +198,12 @@ class OwnFile(unittest.TestCase):
         self.assertTrue(r["cv"].endswith(".docx"))
         self.assertIn(CV["headline"], [t for t, _ in said(r["cv"])])
         self.assertEqual(r["not_printed"], ["Supply Planner: 1 of 3 points"])
+        before = {k: Path(r[k]).read_bytes() for k in ("cv", "letter")}
+        C.wj(args.cv, {**CV, "roles": {}, "headline": CV["headline"] + " I like to work with people who plan, and I like a plan that people use."})
+        C.wj(args.letter, {**letter, "subject": "Planner at Fabrikam"})
+        self.assertFalse(C.cmd_tailor(args)["ok"])
+        self.assertEqual({k: Path(r[k]).read_bytes() for k in ("cv", "letter")}, before)                # a new version that is refused leaves the ones that were ready
+        C.wj(args.cv, CV)
         files = C.cmd_apply(NS(id=e["id"], confirm="", ask=False))["files"]
         self.assertTrue(files["cv"].endswith(".docx") and files["cv_pdf"].endswith(".pdf") and os.path.isfile(files["cv_pdf"]))
         os.remove(C.prof(os.path.join("materials", "cv.docx")))

@@ -12,6 +12,7 @@ from xml.parsers import expat
 from xml.sax.saxutils import escape
 
 from .base import Refused
+from .checks import nearest
 
 PART = "word/document.xml"
 SPACE = {"w:tab": " ", "w:br": " ", "w:cr": " ", "w:noBreakHyphen": "-"}      # in the line, but not words that can be written over
@@ -108,8 +109,13 @@ def plain(s):
     return " ".join(GLYPH.sub("", str(s)).casefold().replace("\u00ad", "").replace("’", "'").split()).rstrip(" .;")
 
 
+def entries(facts):
+    """(experience or education, title, points) of every role and degree of the facts or of a checked CV, in the same order: a title alone may be there twice"""
+    return [("experience", r["title"], r["bullets"]) for x in facts.get("experience") or [] for r in x["roles"]] + [("education", e["title"], e["bullets"]) for e in facts.get("education") or []]
+
+
 def find(path, facts):
-    """{"points": {(kind, title): [(their words, [paragraphs])]}, "opening": [paragraphs], "skills": {group: [paragraphs]}, "not_there": [words]}. A paragraph is a number; the copies of one go together"""
+    """{"points": [[(their words, [paragraphs])] for each of `entries`], "opening": [paragraphs], "skills": {group: [paragraphs]}, "not_there": [words]}. A paragraph is a number; the copies of one go together"""
     _, ls = opened(path)
     texts = [plain(x.text) for x in ls]
     taken = set()
@@ -128,11 +134,10 @@ def find(path, facts):
         same = [best[1]] + [i for i, t in enumerate(texts) if ls[i].spare and i not in taken and t == texts[best[1]]][:1]
         taken.update(same)
         return same
-    out = {"points": {}, "opening": [], "skills": {}, "not_there": []}
-    groups = [("experience", r["title"], r["bullets"]) for x in facts.get("experience") or [] for r in x["roles"]] + [("education", e["title"], e["bullets"]) for e in facts.get("education") or []]
-    for kind, title, bullets in groups:
+    out = {"points": [], "opening": [], "skills": {}, "not_there": []}
+    for _, _, bullets in entries(facts):
         rows = [(b, place(b)) for b in bullets]
-        out["points"][kind, title] = [r for r in rows if r[1]]
+        out["points"].append([r for r in rows if r[1]])
         out["not_there"] += [b for b, at in rows if not at]
     for group, items in (facts.get("skills") or {}).items():
         at = [i for i in range(len(ls)) if i not in taken and listed(ls[i].text, items)]
@@ -141,7 +146,7 @@ def find(path, facts):
             taken.update(at)
         elif items:
             out["not_there"].append(f"{group}: {', '.join(items)}")
-    first = min((at[0] for rows in out["points"].values() for _, at in rows), default=len(ls))
+    first = min((at[0] for rows in out["points"] for _, at in rows), default=len(ls))
     known = [plain(v) for v in (facts.get(k) for k in ("name", "location", "email", "phone", "linkedin", "github")) if v]
     for i in range(first):                                           # their opening: the first real sentence before the first point, that is not how to reach them
         if i not in taken and not ls[i].spare and len(texts[i]) >= 60 and len(texts[i].split()) >= 9 and not any(k in texts[i] for k in known):
@@ -231,14 +236,12 @@ def write(path, out, facts, cv):
         edits.extend(got)
         grown.append(len(lead + body + tail) - len(ls[at[0]].text))
         return True
-    new = {("experience", r["title"]): r["bullets"] for x in cv["experience"] for r in x["roles"]}
-    new.update({("education", e["title"]): e["bullets"] for e in cv.get("education") or []})
-    for key, rows in where["points"].items():
-        want = new.get(key, [])
+    for rows, (_, title, theirs), (_, _, want) in zip(where["points"], entries(facts), entries(cv)):
         spots = sorted((at for _, at in rows), key=lambda at: at[0])
-        own = {at[0]: b for b, at in rows}
+        said = {s for b in want for s in ([b] if b in theirs else nearest(b, theirs))}
+        unsaid = [b for b, _ in rows if b not in said]
         extra = want[len(spots):]
-        not_put += [f"{key[1]}: \"{b}\" (the file has no place left for it)" for b in extra]
+        not_put += [f"{title}: \"{b}\" (the file has no place left for it)" for b in extra]
         want = want[:len(spots)]
         cut = []
         for at in reversed(spots):                                            # fewer points than places: the last ones that can go
@@ -247,9 +250,14 @@ def write(path, out, facts, cv):
                 gone += [(ls[i].begin, ls[i].end, b"") for i in at]
                 left.subtract(ls[i].parent for i in at)
                 grown.append(-len(ls[at[0]].text))
-        for at, words in zip([at for at in spots if at not in cut], want + [b for b in own.values() if b not in want]):
+        kept = [at for at in spots if at not in cut]
+        for at in kept[len(want):]:                                           # a place that cannot go: a point of theirs that this CV left out, else nothing
+            words = unsaid.pop(0) if unsaid else ""
+            want.append(words)
+            not_put.append(f"{title}: \"{words}\" (left out, but it stays: its place in the file cannot be taken out)" if words else f"{title}: a place in the file that cannot be taken out stays empty")
+        for at, words in zip(kept, want):
             if not say(at, words):
-                not_put.append(f"{key[1]}: \"{words}\" (that place in the file cannot be written in)")
+                not_put.append(f"{title}: \"{words}\" (that place in the file cannot be written in)")
     if cv.get("headline") and not (where["opening"] and say(where["opening"], cv["headline"])):
         not_put.append("the opening: the file has no paragraph for it")
     for group, at in where["skills"].items():
