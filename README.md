@@ -35,11 +35,16 @@ choose under Profile → The AI. It is asked one question at a time, without any
 |---|---|---|
 | [Claude Code](https://claude.com/claude-code) or Codex | installed and signed in | your own Claude or ChatGPT plan; found by itself |
 | Anthropic, OpenAI, OpenRouter | a key of yours | paid by use (OpenRouter has free models too) |
-| [Ollama](https://ollama.com) | a model on your computer | free, nothing leaves the computer |
-| LM Studio, llama.cpp, vLLM, ... | the address of your server | yours |
+| [Ollama](https://ollama.com) | a model on your computer | free, nothing leaves the computer (except with its models ending in `-cloud`) |
+| LM Studio, llama.cpp, vLLM, ... | the address of your server | yours; what you give it stays yours only if the server is |
 
 A key is kept by your computer's own keychain and is never used unless you chose it. Whichever you take, what it
 writes goes through the same check against your facts. Without any, everything still works by hand.
+
+You can name a second one for when the first is out: over its limit, signed out, or not reachable. It then writes and
+answers for an hour before the first is tried again; new postings wait to be scored by the first, so that the ranking
+stays one ranking. If the first keeps everything on your computer, a second that would send it out is refused. Each
+posting says which AI scored it and which wrote its documents.
 
 ## The first ten minutes
 

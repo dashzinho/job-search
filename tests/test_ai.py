@@ -51,24 +51,24 @@ class Model:
     def __init__(self, *answers):
         self.answers, self.asked = list(answers), []
 
-    def __call__(self, prompt):
+    def __call__(self, prompt, **how):
         self.asked.append(prompt)
         a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
-        return a if isinstance(a, str) else json.dumps(a)
+        return a if isinstance(a, str) else json.dumps(a), "A stand-in"
 
 
 class WithModel(unittest.TestCase):
     def setUp(self):
         reset()
-        self._ask, self._ready = AI.ask, AI.ready
+        self.kept = AI.said, AI.ready, AI.chosen
 
     def tearDown(self):
-        AI.ask, AI.ready = self._ask, self._ready
+        AI.said, AI.ready, AI.chosen = self.kept
 
     def model(self, *answers):
-        AI.ask = Model(*answers)
+        AI.said, AI.chosen = Model(*answers), lambda: ("claude", True)
         AI.ready = lambda: True                 # the stand-in is the AI: whether one is installed here does not matter (GitHub's machines have none)
-        return AI.ask
+        return AI.said
 
 
 class Materials(WithModel):

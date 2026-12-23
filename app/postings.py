@@ -168,6 +168,9 @@ def cmd_judge(a):
         fit = min(fit, 40)
     floor = int(criteria().get("min_fit", 70))
     e.pop("scores", None)
+    e.pop("judged_by", None)
+    if getattr(a, "by", ""):
+        more["judged_by"] = a.by
     e.update({"fit": fit, "why": (("out: " + out + ". ") if out else "") + a.why.strip()[:400], "state": "fit" if fit >= floor and not out else "skipped", "judged": int(time.time()), **more})
     save_ledger(rows)
     return {"id": e["id"], "state": e["state"], "fit": fit, **({"next": f"write his CV and letter for it, then: jobs.py tailor {e['id']} --cv cv.json --letter letter.json"} if e["state"] == "fit" else {})}

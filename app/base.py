@@ -28,7 +28,11 @@ if os.environ.get("JOBS_HOST"):
 
 
 class Refused(Exception):
-    pass
+    """something a person can act on, said in words. `kind` is only for who must tell one reason from another (ai.py)"""
+
+    def __init__(self, say="", kind=""):
+        super().__init__(say)
+        self.kind = kind
 
 
 def _free(do, *args):

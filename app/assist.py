@@ -169,10 +169,10 @@ def example(name):
     return C.rj(os.path.join(C.DIR, "profile.example", name), {})
 
 
-def answer_json(prompt):
-    d, wrong = C.obj(ai.ask(prompt))
+def answer_json(prompt, **how):
+    d, wrong = C.obj(ai.ask(prompt, **how))
     if d is None:
-        d, wrong = C.obj(ai.ask(prompt + C.JSON_AGAIN.format(why=wrong)))
+        d, wrong = C.obj(ai.ask(prompt + C.JSON_AGAIN.format(why=wrong), **how))
     if d is None:
         raise C.Refused(f"what {ai.name() or 'the AI'} answered could not be read, twice ({wrong}); try once more")
     return d

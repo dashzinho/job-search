@@ -75,14 +75,20 @@ async function pAI() {
   const pick = ui.ai && A.providers.some((p) => p.id === ui.ai) ? ui.ai : A.use || "", p = A.providers.find((x) => x.id === pick);
   const status = h("div", { class: "card" }, h("div", { class: "flex", style: "gap:12px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" },
     h("b", {}, A.ready ? `It works with ${now.name}` + (now.model ? `, ${now.model}` : "") : "No AI yet"),
-    h("div", { class: "small ink2" }, A.ready ? (now.kind === "local" ? "What it reads and writes stays on this computer or your own server." : `To write, it sends ${now.name} your facts, your earlier letters and the postings.`) : "Choose one below. Until then everything works by hand."),
+    h("div", { class: "small ink2" }, A.ready ? (now.here ? "What it reads and writes stays on this computer or your own server." : `To write, it sends ${now.name} your facts, your earlier letters and the postings.`) : "Choose one below. Until then everything works by hand."),
     A.used[A.use] ? h("div", { class: "small muted" }, `This month: asked ${A.used[A.use].asked} times` + (A.used[A.use].out ? `, ${Math.round((A.used[A.use].in + A.used[A.use].out) / 1000)} thousand tokens` : "")) : null),
-    A.ready ? button("Try it", async () => { toast("Asking it one small question"); toast((await api("ai/test", "POST")).say); }) : null));
+    A.ready ? button("Try it", async () => { toast("Asking it one small question"); toast((await api("ai/test", "POST")).say); await render(); }) : null),
+    A.out ? h("p", { class: "small", style: "color:var(--bad);margin:10px 0 0" }, A.out + ". Scoring waits for the first one.") : null);
+  const could = A.providers.filter((x) => x.id !== A.use && x.ready && (x.here || !(now && now.here)));
+  const second = h("select", { "aria-label": "Backup" }, h("option", { value: "" }, "None"), could.map((x) => h("option", { value: x.id, selected: x.id === A.backup }, x.name + (x.model ? ", " + x.model : "") + (x.kind === "key" ? " (paid by use)" : ""))));
+  second.addEventListener("change", async () => { try { await api("ai", "POST", { backup: second.value }); toast(second.value ? "It writes when the first one cannot" : "No backup"); } catch (e) { toast(e.message); } render(); });
+  const spare = A.ready && could.length ? h("div", { class: "card" }, h("div", { class: "flex", style: "gap:12px;flex-wrap:wrap" }, h("div", { style: "flex:1;min-width:220px" }, h("b", {}, "When it is out"),
+    h("div", { class: "small ink2" }, "Out of its limit, signed out or not reachable: another AI of yours writes and answers for an hour, then the first one is tried again. New postings wait to be scored by the first one, so that the ranking stays one ranking.")), second)) : null;
   const row = (x) => h("button", { class: "aipick " + (x.id === pick ? "on" : ""), "aria-pressed": String(x.id === pick), onclick: () => { ui.ai = x.id; render(); } },
     h("span", { class: "flex" }, h("b", {}, x.name), x.id === A.use && A.ready ? h("span", { class: "chip good" }, "in use") : x.kind === "plan" && x.installed ? h("span", { class: "chip" }, "on this computer") : x.has_key ? h("span", { class: "chip" }, "key kept") : null), h("span", { class: "small ink2" }, x.what));
   const groups = [["plan", "A plan you already have"], ["key", "A key, paid by use"], ["local", "On your own computer"]];
   const list = h("div", { class: "card" }, groups.map(([k, title]) => [h("h3", { style: k === "plan" ? "margin-top:0" : "" }, title), h("div", { class: "aipicks" }, A.providers.filter((x) => x.kind === k).map(row))]));
-  return [h("h1", {}, "The AI"), h("p", { class: "ink2" }, "It scores postings, writes your CV and letters, and understands what you ask. Whichever you choose, what it writes is checked against your facts."), status, list, p ? pAIone(p, A) : null];
+  return [h("h1", {}, "The AI"), h("p", { class: "ink2" }, "It scores postings, writes your CV and letters, and understands what you ask. Whichever you choose, what it writes is checked against your facts."), status, spare, list, p ? pAIone(p, A) : null];
 }
 function pAIone(p, A) {
   const use = async (more) => { const s = await api("ai", "POST", { use: p.id, ...more }); await refresh(); toast(s.ready && s.use === p.id ? `It works with ${p.name} now` : more && more.forget ? "Forgotten" : "Kept. Now choose a model."); await render(); };
@@ -101,9 +107,9 @@ function pAIone(p, A) {
   const list = h("div", {}, p.kind === "key" && !p.has_key && p.id !== "openrouter" ? h("div", { class: "hint" }, p.model ? "Save your key to see the others." : "Save your key first, then choose.") : h("div", { class: "hint" }, "Looking for its models…")), choice = h("input", { type: "text", value: p.model || "", list: "ai-models", placeholder: "Choose or type a model" });
   const show = async (quiet) => {
     try {
-      const M = (await api("ai/models?of=" + p.id)).models;
+      const { models: M, old } = await api("ai/models?of=" + p.id);
       list.replaceChildren(h("datalist", { id: "ai-models" }, M.map((m) => h("option", { value: m.id }, m.name + (m.free && p.kind === "key" ? " (free)" : "")))),
-        h("div", { class: "hint" }, M.length ? `${M.length} to choose from` + (p.id === "openrouter" ? `, ${M.filter((m) => m.free).length} of them free (their names end in :free).` : ".") : p.kind === "local" ? "It is running but has no model yet: download one there first." : "It offers no model to this key."));
+        h("div", { class: "hint" }, M.length ? `${M.length} to choose from` + (p.id === "openrouter" ? `, ${M.filter((m) => m.free).length} of them free (their names end in :free).` : ".") : p.kind === "local" ? "It is running but has no model yet: download one there first." : "It offers no model to this key."), ...(old ? [h("div", { class: "hint", style: "color:var(--bad)" }, old)] : []));
       if (!choice.value && M.length && p.kind === "local") choice.value = M[0].id;
     } catch (e) { if (!quiet) throw e; list.replaceChildren(h("div", { class: "hint" }, e.message)); }
   };

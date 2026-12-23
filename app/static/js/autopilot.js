@@ -121,7 +121,7 @@ async function openPosting(id, again) {
   if (w.running) { clearTimeout(writeT); writeT = setTimeout(() => { if (panel.classList.contains("on") && panel.dataset.id === p.id) openPosting(p.id, true); }, 2500); }
   panel.dataset.id = p.id;
   const facts = h("dl", { class: "kv" }, h("dt", {}, "Status"), h("dd", {}, p.state === "applied" ? stageChip(p) : stateChip(p.state)), h("dt", {}, "How to apply"), h("dd", {}, viaChip(p)),
-    p.why ? [h("dt", {}, "Why"), h("dd", {}, p.why)] : null, p.needs ? [h("dt", {}, "Needs you"), h("dd", {}, p.needs)] : null,
+    p.why ? [h("dt", {}, "Why"), h("dd", {}, p.why)] : null, p.judged_by ? [h("dt", {}, "Scored by"), h("dd", {}, p.judged_by)] : null, p.written_by ? [h("dt", {}, "Written by"), h("dd", {}, p.written_by)] : null, p.needs ? [h("dt", {}, "Needs you"), h("dd", {}, p.needs)] : null,
     p.auto ? [h("dt", {}, "The form"), h("dd", {}, AUTO_WORD[p.auto.result] || p.auto.result, p.auto.why ? " · " + p.auto.why : "", (p.auto.questions || []).length ? " · asks: " + p.auto.questions.join("; ") : "", " (" + p.auto.at + ")")] : null,
     p.applied_on ? [h("dt", {}, "Applied"), h("dd", {}, p.applied_on + (p.by ? " · " + p.by : ""))] : null, p.proof ? [h("dt", {}, "Proof"), h("dd", {}, p.proof)] : null,
     h("dt", {}, "Found"), h("dd", {}, day(p.found) + " on " + (p.source || "?") + (p.published ? " · posted " + p.published : "")));

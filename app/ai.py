@@ -1,7 +1,8 @@
 """Whose words the app writes with. Everything that needs a model asks here, one question at a time: text in, text out,
 no tools. Nothing else in the app knows which model it is.
 
-    ask(prompt)     the answer, or Refused with a reason a person can act on
+    ask(prompt)     the answer, or Refused with a reason a person can act on, and its kind (OUT)
+    said(prompt)    the answer and who gave it: the one they chose, or their backup while that one is out
     ready()         is there one that can be asked?
     name()          what it is called, for a sentence ("" when there is none)
     state()         every choice there is, for the page. Never a key, only whether there is one
@@ -32,7 +33,7 @@ PROVIDERS = {
     "openrouter": {"name": "OpenRouter", "kind": "key", "speaks": "openai", "base": "https://openrouter.ai/api/v1", "env": "OPENROUTER_API_KEY", "most": 16000,
                    "get": "https://openrouter.ai/keys", "what": "One key for the models of many companies. Some are free, with a daily limit."},
     "ollama": {"name": "Ollama", "kind": "local", "speaks": "ollama", "base": "http://127.0.0.1:11434",
-               "get": "https://ollama.com/download", "what": "A model on this computer. Free, and nothing leaves it. Small models need more tries and score less surely."},
+               "get": "https://ollama.com/download", "what": "A model on this computer. Free, and nothing leaves it (its models ending in -cloud run at Ollama's, not here). Small models need more tries and score less surely."},
     "other": {"name": "Another server", "kind": "local", "speaks": "openai", "base": "http://127.0.0.1:1234/v1", "address": True, "key": "optional",
               "what": "LM Studio, llama.cpp, vLLM or anything else that speaks the OpenAI way, by its address."},
 }
@@ -41,6 +42,9 @@ USED = C.data("ai.json")
 WAIT = 600                      # seconds for one answer
 PAUSES = (2, 8, 20)             # between tries, when the other side is busy
 _LOCK = threading.Lock()
+OUT = ("quota", "sign in", "unreachable")      # the kinds of Refused that say an AI is out, not that its answer was bad ("answer")
+REST = 3600                     # seconds an AI that is out is not asked again, when there is a backup
+_OUT = {}                       # provider -> (since when, why)
 _KEYS = {}                      # provider -> (looked at, is there one): the page asks every few seconds
 
 
@@ -105,11 +109,55 @@ def name():
     return PROVIDERS[which]["name"] if which and not lacks(which) else ""
 
 
+def called(which):
+    """its name with the model, as it is kept with what it wrote"""
+    return PROVIDERS[which]["name"] + (f", {model(which)}" if model(which) else "")
+
+
+def here(which):
+    """does what it is asked stay on this computer or their own network?"""
+    return PROVIDERS[which]["kind"] == "local" and own_network(urllib.parse.urlparse(base(which)).hostname) and not re.search(r"[:-]cloud$", model(which))      # Ollama runs its -cloud models at its own place
+
+
+def spare():
+    """the AI they chose for when the first one is out ('' when none, or when it would take out what stays here)"""
+    b, first = (settings().get("ai") or {}).get("backup"), chosen()[0]
+    return b if b in PROVIDERS and first and b != first and not lacks(b) and (here(b) or not here(first)) else ""
+
+
+def set_backup(which):
+    """what the person set on the page ('' for none)"""
+    if which:
+        first = chosen()[0]
+        if which not in PROVIDERS or which == first or lacks(which):
+            raise C.Refused("the backup is another AI than the first one, set up already")
+        if here(first) and not here(which):
+            raise C.Refused(f"{PROVIDERS[first]['name']} keeps everything on this computer, and {PROVIDERS[which]['name']} would send it out: it cannot stand in")
+    with _LOCK:
+        s = settings()
+        C.wj(SETTINGS, {**s, "ai": {**(s.get("ai") or {}), "backup": which or ""}})
+    return state()
+
+
+def resting(which):
+    """why it is left alone for now ('' when it is not)"""
+    since, why = _OUT.get(which, (0, ""))
+    return why if time.time() - since < REST else ""
+
+
 def state():
     which, theirs = chosen()
-    return {"use": which, "chosen": theirs, "ready": ready(), "lacks": lacks(which) if not ready() else "", "keeps": vault.where(), "used": used(), "address": base("other"),
-            "providers": [{"id": k, "name": p["name"], "kind": p["kind"], "what": p["what"], "get": p.get("get"), "model": model(k), "ready": not lacks(k), "installed": bool(shutil.which(k)) if p["kind"] == "plan" else None,
+    why = resting(which)
+    return {"use": which, "chosen": theirs, "backup": spare(), "out": f"{why}. {called(spare())} writes until {time.strftime('%H:%M', time.localtime(_OUT[which][0] + REST))}, or until you try it again" if why and spare() else "", "ready": ready(), "lacks": lacks(which) if not ready() else "", "keeps": vault.where(), "used": used(), "address": base("other"),
+            "providers": [{"id": k, "name": p["name"], "kind": p["kind"], "what": p["what"], "get": p.get("get"), "here": here(k), "model": model(k), "ready": not lacks(k), "installed": bool(shutil.which(k)) if p["kind"] == "plan" else None,
                            "takes_key": p["kind"] == "key" or bool(p.get("key")), "has_key": has_key(k) if p["kind"] == "key" or p.get("key") else False} for k, p in PROVIDERS.items()]}
+
+
+def own_network(host):
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return host == "localhost" or host.endswith((".local", ".lan", ".home.arpa"))
 
 
 def safe_address(url):
@@ -117,13 +165,8 @@ def safe_address(url):
     u = urllib.parse.urlparse(str(url or "").strip().rstrip("/"))
     if u.scheme not in ("http", "https") or not u.hostname or u.username or u.query or u.fragment:
         raise C.Refused("the address looks like http://127.0.0.1:1234/v1")
-    if u.scheme == "http":
-        try:
-            near = ipaddress.ip_address(u.hostname).is_private
-        except ValueError:
-            near = u.hostname == "localhost" or u.hostname.endswith((".local", ".lan", ".home.arpa"))
-        if not near:
-            raise C.Refused("outside your own network the address must start with https://")
+    if u.scheme == "http" and not own_network(u.hostname):
+        raise C.Refused("outside your own network the address must start with https://")
     return urllib.parse.urlunparse((u.scheme, u.netloc, u.path if u.path.strip("/") else "/v1", "", "", ""))
 
 
@@ -152,6 +195,7 @@ def choose(use=None, model=None, secret=None, address=None, forget=False):
             a["models"] = {**(a.get("models") or {}), use: str(model).strip()[:200]}
         C.wj(SETTINGS, {**s, "ai": a})
         _KEYS.clear()
+        _OUT.clear()
         why = lacks(use)
         if why and p["kind"] == "plan":
             raise C.Refused(why)
@@ -197,27 +241,27 @@ def http(which, path, body=None, headers=None, wait=WAIT):
                     time.sleep(max(0, pause))
                     continue
             if broke:
-                raise C.Refused(f"{p['name']} says there is no credit left on that key: {said}")
+                raise C.Refused(f"{p['name']} says there is no credit left on that key: {said}", "quota")
             if ex.code in (401, 403):
-                raise C.Refused(f"{p['name']} did not accept the key: {said}")
+                raise C.Refused(f"{p['name']} did not accept the key: {said}", "sign in")
             if ex.code == 404:
                 raise C.Refused(f"{p['name']} does not have that model or page: {said}")
             if ex.code == 429:
-                raise C.Refused(f"{p['name']} says that is too much for now (its limit): {said}")
-            raise C.Refused(f"{p['name']} refused ({ex.code}): {said}")
+                raise C.Refused(f"{p['name']} says that is too much for now (its limit): {said}", "quota")
+            raise C.Refused(f"{p['name']} refused ({ex.code}): {said}", "unreachable" if ex.code >= 500 or ex.code == 408 else "")
         except TimeoutError:
-            raise C.Refused(f"{p['name']} took more than {wait // 60 or 1} minute{'s' if wait >= 120 else ''} and was stopped")
+            raise C.Refused(f"{p['name']} took more than {wait // 60 or 1} minute{'s' if wait >= 120 else ''} and was stopped", "unreachable")
         except (urllib.error.URLError, ConnectionError) as ex:
             if isinstance(getattr(ex, "reason", None), TimeoutError):
-                raise C.Refused(f"{p['name']} did not answer in time")
+                raise C.Refused(f"{p['name']} did not answer in time", "unreachable")
             if p["kind"] == "local":
-                raise C.Refused(f"{p['name']} does not answer at {root}: is it running?")
+                raise C.Refused(f"{p['name']} does not answer at {root}: is it running?", "unreachable")
             if n < len(PAUSES):
                 time.sleep(PAUSES[n])
                 continue
-            raise C.Refused(f"{p['name']} could not be reached: is this computer online?")
+            raise C.Refused(f"{p['name']} could not be reached: is this computer online?", "unreachable")
         except ValueError:
-            raise C.Refused(f"what {p['name']} sent back could not be read: is the address right?")
+            raise C.Refused(f"what {p['name']} sent back could not be read: is the address right?", "answer")
 
 
 def words(d):
@@ -235,33 +279,44 @@ def auth(which):
 CUT = "its answer was cut off before the end: choose a model that can write longer"
 
 
-def say_anthropic(which, prompt):
+def say_anthropic(which, prompt, shape):
     m, head, body = model(which), auth(which), {"max_tokens": 16000, "messages": [{"role": "user", "content": prompt}]}
     if re.match(r"claude-(opus-5|fable-5|sonnet-5-5)", m):          # a wrongly declined question goes on to another model of theirs by itself
         head["anthropic-beta"] = "server-side-fallback-2026-07-01"
         body["fallbacks"] = "default"
     d = http(which, "/messages", {"model": m, **body}, head)
     if d.get("stop_reason") == "refusal":
-        raise C.Refused("Anthropic's model declined to answer this one")
+        raise C.Refused("Anthropic's model declined to answer this one", "answer")
     if d.get("stop_reason") == "max_tokens":
-        raise C.Refused(CUT)
+        raise C.Refused(CUT, "answer")
     u = d.get("usage") or {}
     return "".join(b.get("text") or "" for b in d.get("content") or [] if b.get("type") == "text"), u.get("input_tokens"), u.get("output_tokens")
 
 
-def say_openai(which, prompt):
+def say_openai(which, prompt, shape):
     most = PROVIDERS[which].get("most")
     d = http(which, "/chat/completions", {"model": model(which), "messages": [{"role": "user", "content": prompt}], **({"max_tokens": most} if most else {})}, auth(which))
     c = (d.get("choices") or [{}])[0]
     if c.get("finish_reason") == "length":
-        raise C.Refused(CUT)
+        raise C.Refused(CUT, "answer")
     u, m = d.get("usage") or {}, c.get("message") or {}
     if m.get("refusal") and not m.get("content"):
-        raise C.Refused(f"{PROVIDERS[which]['name']}'s model declined to answer this one")
+        raise C.Refused(f"{PROVIDERS[which]['name']}'s model declined to answer this one", "answer")
     return m.get("content") or "", u.get("prompt_tokens"), u.get("completion_tokens")
 
 
-def say_ollama(which, prompt):
+SHAPES = (0, 31, 2)             # an Ollama before this one may ignore `format` with models that think (its issue 14645)
+
+
+def old(which):
+    """what to tell them about a version that is too old ('' when there is nothing to say)"""
+    if which != "ollama":
+        return ""
+    v = str(http(which, "/api/version", wait=10).get("version") or "")
+    return f"Your Ollama is {v}. Update it to {'.'.join(map(str, SHAPES))} or newer: older ones can answer in a shape the app cannot read." if tuple(int(x) for x in re.findall(r"\d+", v)[:3]) < SHAPES else ""
+
+
+def say_ollama(which, prompt, shape):
     """its own way of speaking, because only there it can be told how long the question is: left alone it forgets the start of a long one and says nothing"""
     m = model(which)
     info = (http(which, "/api/show", {"model": m}, wait=30).get("model_info") or {})
@@ -271,13 +326,21 @@ def say_ollama(which, prompt):
         if holds < len(prompt) / 3.6 + 2500:
             raise C.Refused(f"{m} is too small for this: it can only hold {holds} tokens at once. Choose a model that holds 16000 or more")
         room = holds
-    d = http(which, "/api/chat", {"model": m, "stream": False, "messages": [{"role": "user", "content": prompt}], "options": {"num_ctx": room}})
+    d = http(which, "/api/chat", {"model": m, "stream": False, "messages": [{"role": "user", "content": prompt}], "options": {"num_ctx": room}, "keep_alive": "1m", **({"format": shape} if shape else {})})      # not left in the memory of the graphics card
     if d.get("done_reason") == "length":
-        raise C.Refused(CUT)
+        raise C.Refused(CUT, "answer")
     return (d.get("message") or {}).get("content") or "", d.get("prompt_eval_count"), d.get("eval_count")
 
 
 SPEAK = {"anthropic": say_anthropic, "openai": say_openai, "ollama": say_ollama}
+SAID = (("quota", r"usage limit|limit reached|hit your .{0,20}limit|rate.?limit|quota|credit balance|too many requests|\b429\b"),
+        ("sign in", r"/login|not logged in|log ?in again|unauthorized|invalid api key|authentication|token has expired|\b401\b"),
+        ("unreachable", r"connection|network|offline|enotfound|econn|overloaded|internal server error|api error: 5\d\d|timed out|stream disconnected"))
+
+
+def kind_of(text):
+    """why a program installed here did not answer, from its own words"""
+    return next((k for k, pattern in SAID if re.search(pattern, text or "", re.I)), "answer")
 
 
 # ---------------------------------------------------------------- talking to one installed here
@@ -294,9 +357,9 @@ def say_plan(which, prompt):
             try:
                 out = json.loads(r.stdout)
             except ValueError:
-                raise C.Refused("Claude Code did not answer: " + ((r.stderr or r.stdout or "").strip()[-300:] or "nothing came back (is it signed in? run `claude` once)"))
+                raise C.Refused("Claude Code did not answer: " + ((r.stderr or r.stdout or "").strip()[-300:] or "nothing came back (is it signed in? run `claude` once)"), kind_of(r.stderr or r.stdout))
             if out.get("is_error") or not out.get("result"):
-                raise C.Refused("Claude Code could not write it: " + str(out.get("result") or out.get("subtype") or "no answer")[:300])
+                raise C.Refused("Claude Code could not write it: " + str(out.get("result") or out.get("subtype") or "no answer")[:300], kind_of(str(out.get("result") or "")))
             return out["result"], None, None
         last = os.path.join(where, "answer.txt")
         r = run([exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--output-last-message", last] + (["--model", m] if m else []) + ["-"])
@@ -306,26 +369,50 @@ def say_plan(which, prompt):
         except OSError:
             text = ""
         if not text.strip():
-            raise C.Refused("Codex did not answer: " + ((r.stderr or r.stdout or "").strip()[-300:] or "nothing came back (is it signed in? run `codex` once)"))
+            raise C.Refused("Codex did not answer: " + ((r.stderr or r.stdout or "").strip()[-300:] or "nothing came back (is it signed in? run `codex` once)"), kind_of((r.stderr or "")[-2000:]))
         return text, None, None
     except subprocess.TimeoutExpired:
-        raise C.Refused(f"{PROVIDERS[which]['name']} took more than ten minutes and was stopped")
+        raise C.Refused(f"{PROVIDERS[which]['name']} took more than ten minutes and was stopped", "unreachable")
     finally:
         shutil.rmtree(where, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- the one question
 
-def ask(prompt):
-    which = chosen()[0]
-    if lacks(which):
-        raise C.Refused(lacks(which))
+def ask(prompt, **how):
+    return said(prompt, **how)[0]
+
+
+def said(prompt, backup=True, shape=None):
+    """(the answer, who gave it). backup=False: only the one they chose will do. shape: a JSON schema, for the one that is held to it (Ollama)"""
+    first, second = chosen()[0], spare() if backup else ""
+    if lacks(first):
+        raise C.Refused(lacks(first))
+    why = resting(first)
+    if not (why and second):
+        try:
+            text = once(first, prompt, shape)
+            _OUT.pop(first, None)
+            return text, called(first)
+        except C.Refused as ex:
+            if ex.kind not in OUT or not second:
+                raise
+            why = str(ex)
+            _OUT[first] = (time.time(), why)
+            log.note("ai", f"{called(first)} is out ({ex.kind}): {called(second)} writes for an hour", "warn")
+    try:
+        return once(second, prompt, shape), called(second)
+    except C.Refused as ex:
+        raise C.Refused(f"{why}. The backup did not manage either: {ex}", ex.kind)
+
+
+def once(which, prompt, shape):
     p = PROVIDERS[which]
-    text, into, out = say_plan(which, prompt) if p["kind"] == "plan" else SPEAK[p["speaks"]](which, prompt)
+    text, into, out = say_plan(which, prompt) if p["kind"] == "plan" else SPEAK[p["speaks"]](which, prompt, shape)
     text = re.sub(r"^\s*<think(ing)?>.*?</think(ing)?>", "", text or "", flags=re.S).strip()          # some models think aloud first
     count(which, into, out)
     if not text:
-        raise C.Refused(f"{p['name']} gave an empty answer: try once more, or choose another model")
+        raise C.Refused(f"{p['name']} gave an empty answer: try once more, or choose another model", "answer")
     return text
 
 
@@ -368,13 +455,13 @@ def models(which):
 
 
 def test():
-    """one tiny question: does it answer, and in the shape the app needs?"""
+    """the one they chose (not the backup), one tiny question: does it answer, and in the shape the app needs?"""
     t = time.time()
-    d, wrong = C.obj(ask('Answer with this JSON object and nothing else: {"ready": true}'))
+    d, wrong = C.obj(ask('Answer with this JSON object and nothing else: {"ready": true}', backup=False))
     took = round(time.time() - t, 1)
     if not d or d.get("ready") is not True:
         raise C.Refused(f"{name()} answers, but not in the shape the app needs ({wrong or 'other words'}): choose another model")
-    return {"works": True, "seconds": took, "say": f"{name()} answers ({took} s)."}
+    return {"works": True, "seconds": took, "say": f"{name()} answers ({took} s)." + (" " + old(chosen()[0])).rstrip()}
 
 
 def cmd(argv):
@@ -382,4 +469,4 @@ def cmd(argv):
     if argv and argv[0] == "test":
         return test()
     s = state()
-    return {k: s[k] for k in ("use", "ready", "lacks", "used")} | {"model": model(s["use"]) if s["use"] else "", "say": f"The app writes with {name()}." if s["ready"] else s["lacks"]}
+    return {k: s[k] for k in ("use", "ready", "lacks", "used", "backup", "out")} | {"model": model(s["use"]) if s["use"] else "", "say": f"The app writes with {name()}." if s["ready"] else s["lacks"]}

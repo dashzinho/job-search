@@ -11,7 +11,7 @@ from types import SimpleNamespace as NS
 
 from . import ai, assist as A, core as C, log, work, writer as W
 
-BATCH = 4
+BATCH = 4                       # postings to one question; a small model on their own computer gets one at a time
 
 
 JUDGE_RULES = """You score job postings for one person, against what they are looking for (THE CRITERIA). Answer with ONE JSON object
@@ -54,8 +54,15 @@ def look(query="", region="", source="", days=0, note=lambda **k: None):
     return {"found": found, "errors": errors, "say": r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else "")}
 
 
+def shape_of(rub):
+    """what the answer must look like, for a model that can be held to a JSON schema"""
+    scores = {"type": "object", "properties": {r["key"]: {"type": "integer", "minimum": 0, "maximum": 10} for r in rub}, "required": [r["key"] for r in rub]}
+    one = {"type": "object", "properties": {"id": {"type": "string"}, "scores": scores, "out": {"type": "string"}, "why": {"type": "string"}}, "required": ["id", "scores", "out", "why"]}
+    return {"type": "object", "properties": {"judgements": {"type": "array", "items": one}}, "required": ["judgements"]}
+
+
 def judge_new(lock=None, note=lambda **k: None, limit=200):
-    """every posting that waits gets its scores: {"judged", "fits", "failed"}"""
+    """every posting that waits gets its scores: {"judged", "fits", "failed"}. From the AI they chose only: while it is out the postings wait, a backup does not rank them"""
     rub = C.rubric()
     if not rub:
         raise C.Refused("no scoring yet: say what you are looking for first (Profile)")
@@ -63,17 +70,22 @@ def judge_new(lock=None, note=lambda **k: None, limit=200):
     crit = {k: c[k] for k in C.JUDGE_KEYS if k in c}
     new = [e for e in C.ledger() if e["state"] == "new"][:limit]
     judged = fits = failed = 0
-    for i in range(0, len(new), BATCH):
-        batch = new[i:i + BATCH]
+    use = ai.chosen()[0]
+    size = 1 if use == "ollama" else BATCH
+    for i in range(0, len(new), size):
+        batch = new[i:i + size]
         note(step=f"scoring postings {i + 1} to {i + len(batch)} of {len(new)}", found=fits)
         posts = [{"id": e["id"], "title": e["title"], "company": e["company"], "location": e["location"], "text": (e.get("text") or "")[:4500]} for e in batch]
         try:
-            d = A.answer_json("\n\n".join([JUDGE_RULES, "THE CRITERIA:\n" + json.dumps(crit, ensure_ascii=False, indent=1), "THE POSTINGS:\n" + json.dumps(posts, ensure_ascii=False, indent=1)]))
+            d = A.answer_json("\n\n".join([JUDGE_RULES, "THE CRITERIA:\n" + json.dumps(crit, ensure_ascii=False, indent=1), "THE POSTINGS:\n" + json.dumps(posts, ensure_ascii=False, indent=1)]), backup=False, shape=shape_of(rub))
         except C.Refused as ex:
             if not judged:
                 raise
-            failed += len(batch)
             note(error=str(ex)[:200])
+            if ex.kind in ai.OUT:
+                failed += len(new) - i
+                break
+            failed += len(batch)
             continue
         got = {str(j.get("id")): j for j in d.get("judgements") or [] if isinstance(j, dict)}
         for e in batch:
@@ -82,7 +94,7 @@ def judge_new(lock=None, note=lambda **k: None, limit=200):
                 if not j:
                     raise C.Refused("no judgement came back")
                 scores = ",".join(f"{r['key']}={float(j['scores'][r['key']]):g}" for r in rub)
-                args = NS(id=e["id"], fit=None, scores=scores, out=str(j.get("out") or "").strip(), why=str(j.get("why") or "scored by the app").strip() or "scored by the app")
+                args = NS(id=e["id"], fit=None, scores=scores, out=str(j.get("out") or "").strip(), why=str(j.get("why") or "scored by the app").strip() or "scored by the app", by=ai.called(use))
                 if lock:
                     with lock:
                         r = C.cmd_judge(args)

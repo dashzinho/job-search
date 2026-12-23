@@ -49,6 +49,9 @@ def cmd_tailor(a):
     wj(os.path.join(folder, "posting.json"), {k: e.get(k) for k in ("title", "company", "location", "url", "source", "text")})
     wj(os.path.join(folder, "cv.json"), cv_in); wj(os.path.join(folder, "letter.json"), letter_in)
     e.update({"state": "ready", "folder": folder, "cv": cv_out, "letter": letter_out, "tailored": int(time.time())})
+    e.pop("written_by", None)
+    if getattr(a, "by", ""):
+        e["written_by"] = a.by
     save_ledger(rows)
     return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder, "not_printed": left_out(cv_data, f, layout()),
             "next": f"applying: jobs.py apply {e['id']} (the jobs skill, 'Applying'); `jobs.py page` shows them all"}

@@ -175,7 +175,7 @@ def write(pid, lock=None, note=lambda **k: None):
             note(step="writing" if n == 1 else "fixing what the check refused", **{"try": n}, refused=refused)
             again = "" if not refused else ("\n\nYOUR LAST ANSWER:\n" + last + "\n\nTHE CHECKER REFUSED IT. Fix exactly these and change nothing else; "
                                            "answer with the whole JSON object again:\n- " + "\n- ".join(refused))
-            last = ai.ask(prompt + again)
+            last, who = ai.said(prompt + again)
             try:
                 cv, letter = parse(last)
             except ValueError as ex:
@@ -187,13 +187,14 @@ def write(pid, lock=None, note=lambda **k: None):
             C.wj(os.path.join(work, "cv.json"), cv)
             C.wj(os.path.join(work, "letter.json"), letter)
             note(step="checking against your facts and drawing the PDFs", **{"try": n})
+            args = NS(id=pid, cv=os.path.join(work, "cv.json"), letter=os.path.join(work, "letter.json"), by=who)
             if lock:
                 with lock:
-                    r = C.cmd_tailor(NS(id=pid, cv=os.path.join(work, "cv.json"), letter=os.path.join(work, "letter.json")))
+                    r = C.cmd_tailor(args)
             else:
-                r = C.cmd_tailor(NS(id=pid, cv=os.path.join(work, "cv.json"), letter=os.path.join(work, "letter.json")))
+                r = C.cmd_tailor(args)
             if r.get("ok", True):
-                return {**r, "tries": n, "written_by": ai.name(), "say": "The CV and the letter are written and checked against your facts. Read them before anything is sent."}
+                return {**r, "tries": n, "written_by": who, "say": "The CV and the letter are written and checked against your facts. Read them before anything is sent."}
             refused = r.get("refused") or ["the check refused it without saying why"]
         return {"ok": False, "id": pid, "refused": refused, "tries": TRIES,
                 "say": f"After {TRIES} tries the check still refuses what was written. Usually a fact the posting calls for is missing from your facts: add it in Profile if it is true, or let your agent write this one."}

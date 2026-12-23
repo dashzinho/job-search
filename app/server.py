@@ -270,7 +270,7 @@ def api(method, path, q, body):
         if a == "update":                                         # a newer version? (asked on GitHub now)
             return U.check(now=True)
         if a == "ai":                                             # which AI writes: the choices, or what one of them offers
-            return {"models": ai.models(q.get("of") or "")} if len(seg) == 2 and seg[1] == "models" else ai.state()
+            return {"models": ai.models(q.get("of") or ""), "old": ai.old(q.get("of") or "")} if len(seg) == 2 and seg[1] == "models" else ai.state()
         raise Bad("no such thing", 404)
     if a == "update" and method == "POST":        # the person's yes: git pull, then the app starts again
         with LOCK:
@@ -282,6 +282,8 @@ def api(method, path, q, body):
     if a == "ai" and method == "POST":            # it may ask a server far away: not under the lock
         if len(seg) == 2 and seg[1] == "test":
             return ai.test()
+        if "backup" in body:
+            return ai.set_backup(body["backup"])
         return ai.choose(body.get("use"), model=body.get("model"), secret=body.get("key"), address=body.get("address"), forget=body.get("forget") is True)
     if a == "interview" and method == "POST":     # setting up by talking (the model call is slow: not under the lock)
         if len(seg) == 2 and seg[1] == "files":

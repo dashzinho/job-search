@@ -7,7 +7,7 @@ HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
 os.environ["JOBS_STRICT"] = "1"
 os.environ["JOBS_HOME"] = HOME
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import ai, core as C, server, vault      # noqa: E402
+from app import ai, core as C, flow, server, vault      # noqa: E402
 
 KEY = "sk-test-not-a-real-key"
 SEEN, PLAN = [], []                                   # what came in; what to answer: (code, body, headers)
@@ -60,7 +60,7 @@ class Providers(unittest.TestCase):
         for f in (ai.SETTINGS, ai.USED):
             if os.path.exists(f):
                 os.remove(f)
-        ai._KEYS.clear(); SEEN.clear(); PLAN.clear()
+        ai._KEYS.clear(); ai._OUT.clear(); SEEN.clear(); PLAN.clear()
 
     def tearDown(self):
         vault.get, vault.put, vault.forget, vault.where = self.kept
@@ -180,6 +180,100 @@ class Providers(unittest.TestCase):
         self.assertEqual([m["id"] for m in ai.models("openai")], ["gpt-x"])
         PLAN.append((200, {"models": [{"name": "qwen:14b"}, {"name": "nomic-embed-text"}]}, {}))
         self.assertEqual([m["id"] for m in ai.models("ollama")], ["qwen:14b"])
+
+    def two(self, backup="ollama"):
+        ai.choose("openai", model="m", secret=KEY)
+        ai.choose("ollama", model="qwen:14b")
+        ai.choose("openai", model="m")
+        ai.set_backup(backup)
+
+    def test_why_it_failed(self):
+        ai.choose("openai", model="m", secret=KEY)
+        for plan, kind in ([(429, {"error": {"message": "slow down"}}, {"retry-after": "0"})] * 3, "quota"), ([(402, {"error": {"message": "pay"}}, {})], "quota"), ([(401, {"error": {"message": "no"}}, {})], "sign in"), \
+                ([(503, {}, {"retry-after": "0"})] * 3, "unreachable"), ([(200, GPT(""), {})], "answer"), ([(200, GPT("half", finish_reason="length"), {})], "answer"):
+            PLAN[:] = plan
+            with self.assertRaises(C.Refused) as ex:
+                ai.ask("x")
+            self.assertEqual(ex.exception.kind, kind, plan)
+        for said, kind in ("Claude AI usage limit reached|1790000000", "quota"), ("Invalid API key · Please run /login", "sign in"), ("API Error: Connection error.", "unreachable"), ("the model stopped", "answer"):
+            self.assertEqual(ai.kind_of(said), kind, said)
+
+    def test_the_backup_writes_while_the_main_one_is_out(self):
+        self.two()
+        out = (402, {"error": {"message": "no credit"}}, {})
+        PLAN.extend([out, (200, {}, {}), (200, {"message": {"content": "Hello"}}, {})])
+        self.assertEqual(ai.said("Say hello"), ("Hello", "Ollama, qwen:14b"))
+        self.assertIn("OpenAI", ai.state()["out"])
+        SEEN.clear()
+        PLAN.extend([(200, {}, {}), (200, {"message": {"content": "Again"}}, {})])
+        self.assertEqual(ai.ask("x"), "Again")
+        self.assertNotIn("/v1/chat/completions", [s["path"] for s in SEEN])                 # for an hour the main one is not asked first
+        when, why = ai._OUT["openai"]
+        ai._OUT["openai"] = (when - 3601, why)
+        PLAN.append((200, GPT("Back"), {}))
+        self.assertEqual(ai.said("x"), ("Back", "OpenAI, m"))
+        self.assertEqual(ai.state()["out"], "")
+
+    def test_what_the_backup_is_not_for(self):
+        self.two()
+        PLAN.append((200, GPT(""), {}))
+        self.assertRaises(C.Refused, ai.ask, "x")                                          # a bad answer is not an AI that is out
+        PLAN.append((401, {"error": {"message": "no"}}, {}))
+        with self.assertRaises(C.Refused) as ex:
+            ai.ask("x", backup=False)                                                      # scoring waits for the main one
+        self.assertIn("OpenAI", str(ex.exception))
+        self.assertNotIn("/api/chat", [s["path"] for s in SEEN])
+        PLAN.extend([(401, {"error": {"message": "no"}}, {}), (200, {}, {}), (500, {"error": "broke"}, {}), (500, {"error": "broke"}, {}), (500, {"error": "broke"}, {})])
+        with self.assertRaises(C.Refused) as ex:
+            ai.ask("x")
+        self.assertIn("OpenAI", str(ex.exception))
+        self.assertIn("Ollama", str(ex.exception))                                         # both said
+
+    def test_what_stays_on_this_computer_never_goes_out_as_a_backup(self):
+        ai.choose("openai", model="m", secret=KEY)
+        ai.choose("ollama", model="qwen:14b")
+        self.assertRaises(C.Refused, ai.set_backup, "openai")
+        self.assertRaises(C.Refused, ai.set_backup, "ollama")                              # itself
+        ai.choose("openai", model="m")
+        ai.set_backup("ollama")
+        ai.choose("ollama", model="gpt-oss:120b-cloud")                                    # runs at Ollama's, not here
+        self.assertFalse(ai.here("ollama"))
+        ai.choose("other", model="m", address="https://models.example.org/v1")
+        self.assertFalse(ai.here("other"))
+        ai.choose("other", address=self.at + "/v1")
+        self.assertTrue(ai.here("other"))
+        ai.choose("openrouter", model="m", secret=KEY)
+        ai.choose("openai", model="m")
+        ai.set_backup("openrouter")
+        ai.choose("other", model="m")                                                      # the main one is local now: the old backup is not asked
+        PLAN.extend([(401, {"error": {"message": "no"}}, {})])
+        SEEN.clear()
+        self.assertRaises(C.Refused, ai.ask, "x")
+        self.assertEqual(len(SEEN), 1)
+
+    def test_ollama_scores_one_posting_a_question_in_a_given_shape(self):
+        ai.choose("ollama", model="qwen:14b")
+        os.makedirs(C.PROFILE, exist_ok=True)
+        C.wj(C.prof("criteria.json"), {"goal": "planning", "min_fit": 70, "rubric": [{"key": "work", "name": "Work", "weight": 1, "guide": "g"}]})
+        rows = []
+        for n in range(2):
+            C.put(rows, f"https://example.org/{n}", f"Planner {n}", f"Works {n}", "Bern", "test", "We plan.")
+        C.save_ledger(rows)
+        for e in rows:
+            PLAN.extend([(200, {}, {}), (200, {"message": {"content": json.dumps({"judgements": [{"id": e["id"], "scores": {"work": 9}, "out": "", "why": "planning"}]})}}, {})])
+        self.assertEqual(flow.judge_new()["judged"], 2)
+        asked = [s["body"] for s in SEEN if s["path"] == "/api/chat"]
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(asked[0]["format"]["properties"]["judgements"]["items"]["properties"]["scores"]["required"], ["work"])
+        self.assertEqual(asked[0]["keep_alive"], "1m")
+        self.assertEqual({e["judged_by"] for e in C.ledger()}, {"Ollama, qwen:14b"})
+        self.assertEqual(server.posting(rows[0]["id"])["judged_by"], "Ollama, qwen:14b")
+
+    def test_an_ollama_that_ignores_the_shape_is_to_be_updated(self):
+        for v, old in ("0.30.10", True), ("0.31.2", False), ("0.40.0", False), ("1.0.0-rc1", False):
+            PLAN.append((200, {"version": v}, {}))
+            self.assertEqual("0.31.2" in ai.old("ollama"), old, v)
+        self.assertEqual(ai.old("openai"), "")
 
     def test_trying_it(self):
         ai.choose("openai", model="m", secret=KEY)
