@@ -249,18 +249,21 @@ def names_target(headline, title):
     return hit >= (len(tw) if len(tw) <= 2 else -(-2 * len(tw) // 3))
 
 
-def shared_out(given, f):
+def shared_out(given, f, lang=""):
     """each role's points in a tailored CV, in the order of the facts. The CV names a role by its title: where they had that title more than once, a point
-    belongs to the role that says it, or comes nearest; a role that gets none (None) keeps its own"""
+    belongs to the role that says it, or has its numbers and names and comes nearest; a role that gets none (None) keeps its own"""
     roles = [r for x in f.get("experience", []) for r in x["roles"]]
     out = [None] * len(roles)
+
+    def near(b, r):
+        return -len(unsupported(b, corpus_of(r["bullets"]), lang)), max((len(words(b) & words(s)) for s in r["bullets"]), default=0)
     for title, points in given.items():
         same = [i for i, r in enumerate(roles) if r["title"] == title]
         if len(same) == 1:
             out[same[0]] = points
             continue
-        for b in points if same else []:
-            for i in [i for i in same if b in roles[i]["bullets"]] or [max(same, key=lambda i: max((len(words(b) & words(s)) for s in roles[i]["bullets"]), default=0))]:
+        for b in (points or []) if same else []:
+            for i in [i for i in same if b in roles[i]["bullets"]] or [max(same, key=lambda i: near(b, roles[i]))]:
                 out[i] = [*(out[i] or []), b]
     return out
 
@@ -288,11 +291,12 @@ def check_cv(cv, f, e=None):
             bad += [w for p in of_them(unnamed(h, e or {}), out["language"], True) for w in said_more(p, corpus_of(f), out["language"])]
         if bad or len(h) > 650:
             problems.append(f"headline: {'not in his facts: ' + ', '.join(bad) if bad else 'longer than 650 characters'}")
-        said = unnamed(h, e or {})                             # the hospital applied to may be called one like theirs, and the job they seek may be the one they have
-        hf, aim = fold(said), {w[:5] for w in title_words(target)}
-        first = {fold(w) for w in said.split() if de or w[0].isupper()} - set(fold(company).split())          # "Clinique ..." with a capital may be theirs, "une clinique" is any
+        # the hospital applied to may be called one like theirs, and the job they seek may be the one they have; a name of theirs in full is theirs, unless it is part of the one applied to
+        hf, full, aimed, aim = fold(unnamed(h, e or {})), fold(h), fold(f"{company} {target}"), {w[:5] for w in title_words(target)}
+        heads = {(x.get("employer") or "").split(" ")[0] for x in f.get("experience", [])}
+        first = {fold(w) for w in h.split() if de or w[0].isupper() or w in heads} - set(aimed.split())          # "Clinique ..." with a capital may be theirs, "une clinique" is any
         named = [n for x in f.get("experience", []) for n in [x.get("employer") or ""] + [r["title"] for r in x["roles"] if not ({w[:5] for w in title_words(r["title"])} or {""}) <= aim]
-                 if n and (fold(n) in hf or fold(n.split(" - ")[-1]) in hf
+                 if n and (any(p in hf or p in full and p not in aimed for p in (fold(n), fold(n.split(" - ")[-1])))
                            or (n == x.get("employer") and len(fold(n).split()[0]) >= 5 and fold(n).split()[0] in first))]
         if named:
             problems.append(f"headline: names his job title or employer ({', '.join(named)}); say what he seeks and brings to THIS role instead")
@@ -302,7 +306,7 @@ def check_cv(cv, f, e=None):
     for t in given:
         if t not in known:
             problems.append(f"role {t!r}: not one of his roles (titles are copied exactly: {sorted(known)})")
-    out["experience"], shares = [], iter(shared_out(given, f))
+    out["experience"], shares = [], iter(shared_out(given, f, out["language"]))
     for x in f.get("experience", []):
         roles = []
         for r in x["roles"]:

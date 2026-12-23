@@ -54,6 +54,13 @@ class TheSameJobElsewhere(unittest.TestCase):
         self.assertEqual(self.points(second[1], first[0], "Soins de nuit en médecine interne, 28 lits."), ([[first[0]], [second[1], "Soins de nuit en médecine interne, 28 lits."]], []))
         self.assertIn("30", self.points("Soins en médecine interne dans un service de 30 lits, de nuit.")[1][0])
 
+    def test_two_jobs_that_say_nearly_the_same(self):
+        facts = {"experience": [{"employer": n, "place": "", "period": "", "roles": [{"title": "Plumber", "period": "", "bullets": [b]}]}
+                                for n, b in (("Irwell Ltd", "Fitted bathrooms in 40 homes a year."), ("Medlock Ltd", "Fitted kitchens and bathrooms in 25 homes a year."))]}
+        cv, problems = C.check_cv({"roles": {"Plumber": ["Fitted bathrooms in 25 homes a year."]}}, facts)
+        self.assertEqual(([x["roles"][0]["bullets"][0] for x in cv["experience"]], problems), (["Fitted bathrooms in 40 homes a year.", "Fitted bathrooms in 25 homes a year."], []))
+        self.assertEqual(C.check_cv({"roles": {"Plumber": None}}, facts)[1], [])
+
     def headline(self, text, title, company, facts=NURSE):
         return C.check_cv({"headline": text}, facts, {"title": title, "company": company})[1]
 
@@ -67,6 +74,13 @@ class TheSameJobElsewhere(unittest.TestCase):
         other = {"experience": [{"employer": "Завод", "place": "", "period": "", "roles": [{"title": "Сантехник", "period": "", "bullets": ["Ремонт."]}]}]}
         self.assertIn("Сантехник", self.headline("Сантехник, glad to join Bridgewater.", "Site Manager", "Bridgewater", other)[0])          # a title in other letters is still theirs
         self.assertIn("Tilleuls", self.headline("À la Clinique des Tilleuls, je soigne des patients comme ceux du Centre du Lac.", "Infirmière", "Centre du Lac")[0])
+
+    def test_the_opening_never_names_their_own_employer_or_title(self):
+        for employer, title, company, target, said in (("adidas AG", "Clerk", "Bridgewater", "Planner", "At adidas I built reports"), ("Siemens Energy", "Clerk", "Siemens", "Planner", "At Siemens Energy I built reports"),
+                                                       ("Amazon Web Services", "Clerk", "On", "Planner", "At Amazon I built reports"), ("Irwell", "Data Analyst", "Bridgewater", "Analyst", "I am a data analyst")):
+            facts = {"experience": [{"employer": employer, "place": "", "period": "", "roles": [{"title": title, "period": "", "bullets": ["Built reports."]}]}]}
+            problems = self.headline(f"{said} and would be glad to work as {target.lower()} at {company}.", target, company, facts)
+            self.assertIn("names his job title or employer", " ".join(problems), employer)
 
 
 if __name__ == "__main__":
