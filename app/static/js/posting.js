@@ -127,6 +127,7 @@ function scoreBars(p) {
 }
 function postingView(p) {
   const n = p.next || {}, sent = p.state === "applied", inPanel = !beside();
+  const [first, ...later] = p.history || [], slip = first && first.was && !later.length && (p.auto || {}).result !== "sent";          // their own mark, with nothing after it (applying.restore)
   const says = n.word ? cap(n.word) + "." : sent ? cap(sentLine(p)) + "." : p.state === "skipped" ? "Passed over: " + (p.why || "") : p.state === "new" ? "Waits to be scored." : p.failed_why || STATE[p.state];
   const second = (n.key === "go" && p.state === "ready") || n.key === "questions" ? button("Fill in, I press send", () => fillIn(p)) : n.key === "needs_you" && safeUrl(p.needs_at) ? away("Open the page", p.needs_at, "btn") : null;
   const pass = button("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) return; await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); await moveOn(p.id); }, "quiet");
@@ -137,7 +138,7 @@ function postingView(p) {
   return [h("header", { class: "head" }, fitBox(p.fit), h("div", { class: "who" }, h("h2", {}, p.title), h("div", { class: "ink2" }, [p.company, p.location].filter(Boolean).join(" · "), safeUrl(p.url) ? [" · ", away("Open the posting", p.url)] : null, applyUrl(p) && applyUrl(p) !== p.url ? [" · ", away("Open its form", applyUrl(p))] : null)),
       inPanel ? h("button", { class: "btn quiet", onclick: closePanel, "aria-label": "Close" }, "✕") : null),
     h("div", { class: "next" }, h("p", {}, says), h("div", { class: "flex" }, p.state === "skipped" ? button("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); await moveOn(p.id); }, "primary") : nextStep(p, true), second, h("div", { class: "spacer" }),
-      sent ? (p.auto || {}).result === "sent" ? null : button("Not applied after all", () => notApplied(p), "quiet") : button("I applied", () => applied(p), "quiet"), sent || p.state === "skipped" ? null : pass)),
+      sent ? !slip ? null : button("Not applied after all", () => notApplied(p), "quiet") : button("I applied", () => applied(p), "quiet"), sent || p.state === "skipped" ? null : pass)),
     h("div", { class: "body" },
       (n.questions || []).length ? h("section", { class: "asks" }, h("h3", {}, "What its form asks"), n.questions.map((q) => question(p, q))) : null,
       trackBox(p), documents(p),

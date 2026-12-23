@@ -237,18 +237,19 @@ def mark_applied(e, by, note=""):
 
 
 def restore(e):
-    """a posting passed over goes back to be scored; one marked as applied by a slip is where it was, as if never sent"""
+    """a posting passed over goes back to be scored; one marked as applied by a slip is where it was, as if never sent.
+    A slip is their own mark with nothing after it: anything else is the record of an application, and stays."""
     if e["state"] != "applied":
         for k in ("declined", "twin"):
             e.pop(k, None)
         e.update({"state": "new", "fit_before": e.get("fit"), "why_before": e.get("why")})
         return e
-    if (e.get("auto") or {}).get("result") == "sent":
-        raise Refused("that application was sent, and the site confirmed it: close it under Applications instead (withdrawn, rejected, no answer)")
-    was = (e.get("history") or [{}])[0].get("was") or ("ready" if e.get("cv") else "new" if e.get("fit") is None else "fit")
+    first, *later = e.get("history") or [{}]
+    if later or not first.get("was") or (e.get("auto") or {}).get("result") == "sent":
+        raise Refused("only a posting you marked as applied yourself, with nothing noted on it since, can be taken back: close this one under Applications instead (withdrawn, rejected, no answer)")
     for k in ("applied_on", "by", "proof", "stage", "outcome", "when", "history"):
         e.pop(k, None)
-    e["state"] = was
+    e["state"] = first["was"]
     return e
 
 

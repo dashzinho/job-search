@@ -292,14 +292,39 @@ class Api(unittest.TestCase):
             e["state"] = state
             C.save_ledger(rows)
             self.call(f"/api/postings/{pid}/applied", "POST")
-            self.call(f"/api/postings/{pid}/stage", "POST", {"stage": "interview", "when": "2030-01-15"})
             self.call(f"/api/postings/{pid}/restore", "POST")
             self.assertEqual(C.find(pid)[1], {**before, "state": state})             # as if never sent: no day, no stage, no history
-        self.call(f"/api/postings/{pid}/applied", "POST")
-        rows, e = C.find(pid)
-        e["auto"] = {"result": "sent"}                                               # the site said it arrived: that is no slip of theirs
-        C.save_ledger(rows)
-        self.assertEqual(self.call(f"/api/postings/{pid}/restore", "POST")[0], 400)
+
+    def test_an_application_with_a_life_of_its_own_is_no_slip(self):
+        pid = self.call("/api/postings", "POST", {"title": "Buyer", "company": "Firm Two"})[1]["id"]
+        here = f"/api/postings/{pid}/"
+
+        def moved_on():
+            self.call(here + "applied", "POST")
+            self.call(here + "stage", "POST", {"stage": "interview", "when": "2030-01-15"})
+
+        def told_by_the_site():
+            rows, e = C.find(pid)
+            C.mark_applied(e, "you pressed send on the form filled for you", "Thank you for applying")
+            e["auto"] = {"result": "sent"}
+            C.save_ledger(rows)
+
+        def sent_by_an_agent():
+            C.cmd_applied(NS(id=pid, proof="Thank you, we received your application"))
+        for sent in (moved_on, told_by_the_site, sent_by_an_agent):
+            with self.subTest(sent.__name__):
+                rows, e = C.find(pid)
+                for k in ("history", "auto", "applied_on"):
+                    e.pop(k, None)
+                e["state"] = "ready"
+                C.save_ledger(rows)
+                sent()
+                before = dict(C.find(pid)[1])
+                self.assertEqual(before["state"], "applied")
+                code, r = self.call(here + "restore", "POST")
+                self.assertEqual(code, 400)
+                self.assertIn("withdrawn", r["error"])
+                self.assertEqual(C.find(pid)[1], before)
 
     def test_a_ruled_out_title_is_passed_over_at_once(self):
         r = self.call("/api/postings", "POST", {"title": "Nurse", "company": "Clinic"})[1]

@@ -349,6 +349,11 @@ class Page(unittest.TestCase):
             undo()
             self.page.wait_for_function("() => /open again/i.test(document.getElementById('toast').textContent)")
             self.assertEqual((C.find(pid)[1]["state"], "applied_on" in C.find(pid)[1]), ("ready", False))
+        for e in C.ledger():
+            if e["state"] == "applied":                                                 # and never where there is a record to lose
+                self.go("pipeline/" + e["id"])
+                self.page.wait_for_selector(f"#panel h2:text-is('{e['title']}')")
+                self.assertEqual(self.page.locator("#panel").get_by_role("button", name="Not applied after all").count(), 0)
 
     def test_a_question_is_answered_in_the_posting(self):
         pid = self.id_of("questions")
