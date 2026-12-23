@@ -33,5 +33,39 @@ class Claims(unittest.TestCase):
         self.assertLessEqual(len(wronged) / true, 0.05, told)
 
 
+NURSE = {"name": "Camille Exemple", "experience": [
+    {"employer": "Clinique des Tilleuls", "place": "Lyon", "period": "2020 - 2026", "roles": [{"title": "Infirmière", "period": "2020 - 2026", "bullets": [
+        "Prise en charge de 14 patients en chirurgie orthopédique.", "Réalisation des pansements complexes et surveillance post-opératoire."]}]},
+    {"employer": "Hôpital Saint-Aubin", "place": "Bron", "period": "2016 - 2020", "roles": [{"title": "Infirmière", "period": "2016 - 2020", "bullets": [
+        "Soins en médecine interne dans un service de 28 lits, de nuit.", "Administration des traitements selon les protocoles."]}]}]}
+
+
+class TheSameJobElsewhere(unittest.TestCase):
+    """most people look for the job they have, at another employer of the same kind"""
+
+    def points(self, *given):
+        cv, problems = C.check_cv({"roles": {"Infirmière": list(given)}}, NURSE)
+        return [x["roles"][0]["bullets"] for x in cv["experience"]], problems
+
+    def test_a_title_held_at_two_employers(self):
+        first, second = (x["roles"][0]["bullets"] for x in NURSE["experience"])
+        new = "Surveillance post-opératoire et réalisation des pansements complexes."
+        self.assertEqual(self.points(new, first[0]), ([[new, first[0]], second], []))                       # the other one keeps its own
+        self.assertEqual(self.points(second[1], first[0], "Soins de nuit en médecine interne, 28 lits."), ([[first[0]], [second[1], "Soins de nuit en médecine interne, 28 lits."]], []))
+        self.assertIn("30", self.points("Soins en médecine interne dans un service de 30 lits, de nuit.")[1][0])
+
+    def headline(self, text, title, company, facts=NURSE):
+        return C.check_cv({"headline": text}, facts, {"title": title, "company": company})[1]
+
+    def test_the_opening_may_name_the_job_and_the_employer_applied_to(self):
+        self.assertEqual(self.headline("Je serais heureuse de travailler comme infirmière à la Clinique du Parc.", "Infirmière de jour", "Clinique du Parc"), [])
+        self.assertEqual(self.headline("Je serais heureuse de travailler dans une clinique, au Centre du Lac.", "Infirmière de jour", "Centre du Lac"), [])
+        plumber = {"experience": [{"employer": "Irwell Heating Ltd", "place": "Salford", "period": "2019 - 2026", "roles": [{"title": "Plumber", "period": "2019 - 2026", "bullets": ["Fit bathrooms."]}]}]}
+        self.assertEqual(self.headline("I would be glad to work as a plumber at Bridgewater.", "Plumber (domestic)", "Bridgewater", plumber), [])
+        self.assertIn("Irwell", self.headline("At Irwell I learnt what I would bring to Bridgewater.", "Plumber", "Bridgewater", plumber)[0])
+        self.assertIn("Plumber", self.headline("I am a plumber and would be glad to join Bridgewater.", "Site Manager", "Bridgewater", plumber)[0])
+        self.assertIn("Tilleuls", self.headline("À la Clinique des Tilleuls, je soigne des patients comme ceux du Centre du Lac.", "Infirmière", "Centre du Lac")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

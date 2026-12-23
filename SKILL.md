@@ -331,7 +331,8 @@ General rules (the tool checks most of them):
 - The headline is about the person, first person, plain words; it names the role by the posting's title and the
   company; it never states their current title or employer. Three or four sentences, 600 characters at most.
 - A role left out keeps its bullets from `facts.json`. Put first what the posting asks for; drop what does not
-  matter to it. A bullet stays their own bullet, reworded at most.
+  matter to it. A bullet stays their own bullet, reworded at most. The same title at two employers is one entry with
+  the bullets of both: each goes to the job that says it.
 - When they chose a Word file of theirs as their CV (`own_file` in `layout.json`, their choice on the page), `tailor` writes
   into that file instead of drawing one: a bullet goes in the place of an old one, so give no role more bullets than its
   facts have, and the whole may not be longer than the words it replaces (`tailor` says by how much). `cv` is then a
