@@ -5,7 +5,7 @@ const RUNS = { prepare: "Preparing", session: "Applying", run: "A whole round", 
 async function vAutopilot() {
   const d = await api("autopilot"), c = d.counts, run = d.run, go = d.postings.filter((p) => p.stage === "go" && p.state === "ready").length, many = go > 1 ? `these ${go}` : "it";
   const who = d.rule ? `A standing rule holds: up to ${d.rule.a_day} a day are sent without asking, until ${d.rule.until} (${d.rule.left_today} left today).`
-    : "Each form opens in a window, filled in. You read it and press the last button; nothing is sent without you." + (S.hosted ? " Tell your assistant aloud to send them for you, and they go by themselves." : "");
+    : "Nothing is sent without your press. \"Send\" lists what goes out first; \"Fill in\" opens each form in a window, and the last button there is yours." + (S.hosted ? " Tell your assistant aloud to send them for you, and they go by themselves." : "");
   const review = async () => reviewAll((await api("postings?state=ready&sort=fit&limit=1000")).postings.filter((p) => p.next.key === "go"));
   const head = h("div", { class: "card" }, h("div", { class: "flex" },
       run.running ? spin((RUNS[run.running] || (String(run.running).startsWith("draft") ? "Drafting answers" : "Filling a form")) + (run.step ? ": " + run.step : "") + "…") : [
