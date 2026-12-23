@@ -419,7 +419,7 @@ def check_letter(letter, f, posting):
     for k in ("subject", "greeting", "closing"):
         if not str(letter.get(k) or "").strip():
             problems.append(f"letter: no {k}")
-    bad = unsupported(" ".join([str(letter.get("subject") or ""), body]), own + corpus_of(*(posting.get(k) for k in ("title", "company", "location", "text"))), "de" if de else lang)
+    bad = unsupported("\n".join([str(letter.get("subject") or ""), body]), own + corpus_of(*(posting.get(k) for k in ("title", "company", "location", "text"))), "de" if de else lang)
     if bad:
         problems.append("letter: says what is neither in his facts nor in the posting: " + ", ".join(bad))
     bad = [w for w in claimed(body, own, posting, lang) if w not in bad]

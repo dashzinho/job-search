@@ -290,6 +290,13 @@ class Documents(WithModel):
         honest = {**LETTER, "paragraphs": [*LETTER["paragraphs"], "You ask for 8 years with Kafka and Terraform. I do not have them, and I would be glad to learn both with a team of 20 engineers. Thank you for reading this far."]}
         self.assertEqual(C.check_letter(honest, FACTS, e)[1], [])
 
+    def test_the_first_word_of_a_letter_is_no_name(self):
+        e = {"title": "Data Analyst", "company": "Acme", "location": "Lyon", "text": "A small team."}
+        for first in ("Yesterday", "Votre"):
+            letter = {**LETTER, "subject": "Data Analyst", "paragraphs": [first + " " + LETTER["paragraphs"][0], *LETTER["paragraphs"][1:]]}
+            self.assertEqual(C.check_letter(letter, FACTS, e)[1], [])
+        self.assertIn("Kafka", C.check_letter({**letter, "subject": "Data Analyst with Kafka"}, FACTS, e)[1][0])
+
     def test_a_reworded_point_is_shown_beside_their_own(self):
         r = self.tailor({**CV, "roles": {"Reporting Officer": ["Automated the monthly reporting with Python.", "Built dashboards for the sales team in SQL and Python."]}})
         self.assertEqual(r.get("state"), "ready", r)
