@@ -123,7 +123,7 @@ function documents(p) {
   return h("section", {}, h("h3", {}, "Documents"),
     files.length ? h("div", { class: "flex" }, files.map((f) => away(/_CV\.docx$/i.test(f) ? "CV (your file)" : /_CV\.pdf$/i.test(f) ? (word ? "CV as a PDF, drawn" : "CV") : "Letter", fileUrl(p, f), "btn sm")),
       p.folder ? button("Folder", () => api(`postings/${p.id}/open-folder`, "POST"), "sm quiet") : null, S.writer && !w.running && p.state !== "applied" ? button("Write them again", () => write([p.id]), "sm quiet") : null) : missing ? button("Write CV and letter", () => write([p.id]), "sm") : null,
-    !w.running && (w.error || (p.write_failed && !files.length)) ? h("p", { class: "small bad" }, w.error || "Last time they could not be written: " + p.write_failed.why) : null,
+    !w.running && (w.error || (p.write_failed && p.write_failed.at > (p.tailored || 0))) ? h("p", { class: "small bad" }, w.error || "Last time they could not be written: " + p.write_failed.why) : null,
     !w.running && (w.refused || []).length ? h("ul", { class: "small ink2", style: "margin:6px 0 0;padding-left:18px" }, w.refused.slice(0, 6).map((x) => h("li", {}, x))) : null,
     files.length ? besideFacts(p.cv_beside_facts) : null);
 }

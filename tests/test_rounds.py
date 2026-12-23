@@ -132,6 +132,7 @@ class Round(unittest.TestCase):
             feeds.key = kept
         self.assertIn("Adzuna covers your country and needs a free key", say)
         self.assertNotIn("0 new postings", say)
+        self.assertIn("2 fits among those you had.", R.tell({"look": {"found": 0, "nowhere": "No board."}, "judge": {"fits": 2}}, [], {"counts": {"go": 0}}, []))
 
     def test_a_refused_document_says_where_the_reason_is(self):
         self.look(); self.judge()

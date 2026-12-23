@@ -127,7 +127,7 @@ def tell(did, needs, b, trouble):
     n = lambda k, one, many=None: f"{k} {one if k == 1 else many or one + 's'}"
     out = []
     if "look" in did and did["look"].get("nowhere"):
-        out.append(did["look"]["nowhere"])
+        out.append(did["look"]["nowhere"] + (f" {n(did['judge']['fits'], 'fit')} among those you had." if (did.get("judge") or {}).get("fits") else ""))
     elif "look" in did:
         out.append(n(did["look"]["found"], "new posting") + (f", {n(did['judge']['fits'], 'fit')}." if did.get("judge") else "."))
     if did.get("judge") and did.get("unscored"):

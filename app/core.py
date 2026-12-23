@@ -106,8 +106,8 @@ def main(entry=""):
         else:
             res = {"commands": [x.rstrip() for part in (entry.split("\n\n")[1:2] + __doc__.split("\n\n")[2:3]) for x in part.splitlines()]}
         print(json.dumps({"ok": res.pop("ok", True), **res}, ensure_ascii=False))
-    except FileNotFoundError as e:
-        print(json.dumps({"ok": False, "error": f"there is no file {e.filename}"}, ensure_ascii=False))
+    except OSError as e:
+        print(json.dumps({"ok": False, "error": f"there is no file {e.filename}" if isinstance(e, FileNotFoundError) and e.filename else str(e)}, ensure_ascii=False))
         sys.exit(1)
     except Exception as e:
         if type(e).__name__ not in ("Refused", "AppError"):

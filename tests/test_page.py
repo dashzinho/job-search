@@ -161,15 +161,15 @@ class Page(unittest.TestCase):
     def text(self, where="#main"):
         return self.page.locator(where).inner_text()
 
-    def test_why_there_are_no_documents_is_said_only_while_there_are_none(self):
-        for key, said in (("documents", True), ("questions", False)):
+    def test_why_documents_were_not_written_is_said_until_they_are(self):
+        for key, tailored, said in (("documents", 0, True), ("questions", 2, False), ("go", 0, True)):          # the last: older documents, and a refusal since
             jid = self.id_of(key)
             rows, e = C.find(jid)
-            e["write_failed"] = {"at": 1, "why": "a title that is not theirs"}
+            e.update({"write_failed": {"at": 1, "why": "a title that is not theirs"}, "tailored": tailored})
             C.save_ledger(rows)
             self.go(f"jobs/{jid}")
             self.page.wait_for_selector("#main h3:has-text('Documents')")
-            self.assertEqual("a title that is not theirs" in self.text(), said, key)
+            self.assertEqual("a title that is not theirs" in self.text(), said, (key, tailored))
 
     # ------------------------------------------------------------ every page
 

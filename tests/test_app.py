@@ -467,6 +467,7 @@ class CommandLine(unittest.TestCase):
             r = self.run_it(*words)
             self.assertFalse(r["ok"], words)
             self.assertIn("gone.pdf", r["error"], words)
+        self.assertFalse(self.run_it("add", "--title", "Nurse", "--company", "Acme", "--text-file", HOME)["ok"])          # a folder
         with open(gone, "w") as f:
             f.write("a CV, not a ledger")
         self.assertIn("material add", self.run_it("import", gone)["error"])
