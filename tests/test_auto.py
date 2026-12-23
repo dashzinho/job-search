@@ -588,6 +588,17 @@ class Browser(unittest.TestCase):
         self.assertEqual(r["result"], "unsure", r)
         self.assertEqual(C.find(jid)[1]["state"], "failed")
 
+    def test_a_form_that_takes_only_a_pdf_gets_the_drawn_one(self):
+        for path, want in (("form.html?pdf=1", "CV Robin Example.pdf"), ("form.html", "CV Robin Example.docx")):
+            jid = self.posting(path)
+            rows, e = C.find(jid)
+            e["cv_pdf"], e["cv"] = e["cv"], e["cv"][:-4] + ".docx"
+            open(e["cv"], "wb").write(b"PK a test file")
+            C.save_ledger(rows)
+            r = P.one(jid, yes=True)
+            self.assertEqual(r["result"], "sent", r)
+            self.assertEqual(GOT["submits"][0]["resume"], want)
+
     def test_a_press_that_sends_nothing_is_not_a_sent_application(self):
         jid = self.posting("form.html?swallow=1")
         r = P.one(jid, yes=True)

@@ -323,14 +323,17 @@ def check_cv(cv, f, e=None):
     return out, problems
 
 
+def fewer(cv, f):
+    """the roles this CV gives fewer points than their facts have"""
+    return [f"{r['title']}: {len(r['bullets']) - len(s['bullets'])} of {len(r['bullets'])} points" for x, y in zip(f.get("experience") or [], cv["experience"])
+            for r, s in zip(x["roles"], y["roles"]) if len(s["bullets"]) < len(r["bullets"])]
+
+
 def left_out(cv, f, layout):
     """what their facts hold and this CV (checked: what check_cv gives) does not print, for whoever reads it before it goes"""
     shown, out = [s for s in layout.get("sections") or [] if s in SECTIONS] or SECTIONS, []
     if "experience" in shown:
-        for x, y in zip(f.get("experience") or [], cv["experience"]):
-            for r, s in zip(x["roles"], y["roles"]):
-                if len(s["bullets"]) < len(r["bullets"]):
-                    out.append(f"{r['title']}: {len(r['bullets']) - len(s['bullets'])} of {len(r['bullets'])} points")
+        out += fewer(cv, f)
     out += [f"{s}: the whole section, your layout leaves it out" for s in SECTIONS if s not in shown and f.get(s)]
     groups = [(k, v, cv["skills"].get(k, [])) for k, v in (f.get("skills") or {}).items()] if "skills" in shown else []
     if "interests" in shown:

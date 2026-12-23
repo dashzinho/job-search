@@ -8,7 +8,7 @@ model to be fixed, a few times at most. Nothing is sent anywhere by this.
 import json, os, shutil, tempfile
 from types import SimpleNamespace as NS
 
-from . import ai, core as C, log, work
+from . import ai, core as C, log, ownfile, work
 
 TRIES = 4
 STATE = work.STATE  # posting id -> {"running", "step", "try", "error", "refused", "done"}: for whoever watches (the page)
@@ -124,6 +124,9 @@ def opening(cv, letter, e, refused=()):
     parts = [OPENING, "THE POSTING: " + json.dumps({k: e.get(k) for k in ("title", "company")}, ensure_ascii=False), "THE LETTER:\n" + "\n\n".join(paras)]
     if style:
         parts.append("THEIR OWN RULES:\n" + style)
+    most = room(C.facts()) if C.layout().get("own_file") else 650
+    if most < 650:
+        parts.append(f"IT GOES INTO THEIR OWN FILE, IN A PLACE THAT HOLDS {most} CHARACTERS: never more than that, whatever length is asked for above. Then one or two sentences: their work, and why this role.")
     if refused:
         parts.append("A CHECKER REFUSED THE LAST ONE (" + first + "):\n- " + "\n- ".join(refused))
     try:
@@ -132,7 +135,12 @@ def opening(cv, letter, e, refused=()):
     except Exception:
         log.caught("writer opening")
         return first
-    return new if 40 <= len(new) <= 650 else first
+    return new if 40 <= len(new) <= most else first
+
+
+def room(facts):
+    """how long the headline may be in their own Word file: as long as the opening that stands there"""
+    return max(120, len(ownfile.opening(C.own_file(), facts)))
 
 
 def brief(e):
@@ -151,7 +159,8 @@ def brief(e):
     return "\n\n".join([RULES,
                         "THEIR OWN RULES:\n" + (style or "(none)"),
                         "THEIR LANGUAGES FOR LETTERS: " + ", ".join(langs),
-                        "THE CV'S LENGTH: " + ("two pages at most" if C.layout().get("pages") == 2 else "ONE page"),
+                        "THE CV'S LENGTH: " + (f"it is written into their own Word file, in the places of the old words, and may not be longer than they were. No bullet longer than the one it rewords; the headline at most {room(facts)} characters" if C.layout().get("own_file")
+                                               else "two pages at most" if C.layout().get("pages") == 2 else "ONE page"),
                         "THE LETTER'S STRUCTURE:\n" + (structure or "(none of their own: the rules above)"),
                         "HOW THEY WRITE:\n" + (voice or "(no earlier letter given)"),
                         "THE FACTS:\n" + json.dumps(facts, ensure_ascii=False, indent=1),

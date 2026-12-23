@@ -1,9 +1,10 @@
 """A tailored CV and letter checked, drawn as PDF, and the folder they are kept in."""
 import datetime as dt, json, os, shutil, subprocess, tempfile, time
 
-from .base import (DIR, HOME, Refused, criteria, data, facts, find, layout, python_with, rj, save_ledger, slug, wj)
+from .base import (DIR, HOME, LAYOUT, Refused, criteria, data, facts, find, layout, prof, python_with, rj, save_ledger, save_profile, slug, wj)
 from .feeds import (code)
-from .checks import (CONTACT, LETTER_WORD, check_cv, check_letter, left_out, nearest)
+from .checks import (CONTACT, LETTER_WORD, check_cv, check_letter, fewer, left_out, nearest)
+from . import ownfile
 
 
 def look_of():
@@ -11,11 +12,45 @@ def look_of():
     return {"paper": "letter" if code(criteria()) in ("US", "CA") else "a4", **layout()}
 
 
+def own_file():
+    """the Word file of theirs that a CV is written into: its path, or '' when they chose one of the designs"""
+    name = layout().get("own_file")
+    if not name:
+        return ""
+    path = prof(os.path.join("materials", name))
+    if not os.path.isfile(path):
+        raise Refused(f"{name}, the file your CV is written into, is no longer among your documents: add it again, or choose a design (Profile, Your CV and letter)")
+    return path
+
+
+def use_own_file(name):
+    """their choice: this document of theirs is their CV from now on, with only the words changed ('' = the designs again)"""
+    lay = {k: v for k, v in layout().items() if k != "own_file"}
+    if not name:
+        save_profile(LAYOUT, lay)
+        return {"own_file": None, "say": "Your CV is drawn in the design you chose."}
+    name = os.path.basename(str(name))
+    if not name.lower().endswith(".docx"):
+        raise Refused("only a Word file (.docx) can be used as it is. From a PDF: open it in Word or LibreOffice, save it as .docx, see that it still looks right, and add that file")
+    path = prof(os.path.join("materials", name))
+    if not os.path.isfile(path):
+        raise Refused("that file is not among your documents")
+    f = facts()
+    where = ownfile.find(path, f)
+    has, found = sum(len(r["bullets"]) for x in f.get("experience") or [] for r in x["roles"]), sum(len(rows) for (kind, _), rows in where["points"].items() if kind == "experience")
+    empty = [t for (kind, t), rows in where["points"].items() if kind == "experience" and not rows and any(r["title"] == t and r["bullets"] for x in f["experience"] for r in x["roles"])]
+    if not found or empty or found < 0.8 * has:
+        raise Refused(f"that file does not say what your profile says: {found} of {has} points were found in it. Missing, for example: " + "; ".join(where["not_there"][:3]) + ". Make the two agree (word for word), then choose it again")
+    save_profile(LAYOUT, {**lay, "own_file": name})
+    return {"own_file": name, "opening": ownfile.opening(path, f), "found": found, "of": has, "not_there": where["not_there"],
+            "say": f"Your CV is {name} from now on: {found} of {has} points found in it. For each posting they are reworded or left out in their places; everything else stays as it is."}
+
+
 def cmd_tailor(a):
     rows, e = find(a.id)
     if e["state"] not in ("fit", "ready", "needs_him"):
         raise Refused(f"that posting is {e['state']}: only one judged a fit gets a CV and a letter")
-    f = facts()
+    f, own = facts(), own_file()
     cv_in, letter_in = rj(a.cv, None), rj(a.letter, None)
     if not isinstance(cv_in, dict) or not isinstance(letter_in, dict):
         raise Refused("--cv and --letter are JSON files (see SKILL.md for their shape)")
@@ -42,18 +77,28 @@ def cmd_tailor(a):
             except OSError:
                 pass
         raise Refused(f"these letters cannot be printed with the fonts on this computer: {' '.join(missing)}. Install a font that has them (Arial, Liberation Sans or DejaVu Sans), or write them differently in the facts.")
-    most = {"cv_pages": 2 if layout().get("pages") == 2 else 1, "letter_pages": 1}
+    most = {"cv_pages": 99 if own else 2 if layout().get("pages") == 2 else 1, "letter_pages": 1}
     over = [k for k, v in pages.items() if v > most[k]]
     if over:
         return {"ok": False, "id": e["id"], "refused": [f"{k.split('_')[0]}: {pages[k]} pages ({'one page' if most[k] == 1 else 'two pages'} at most: cut bullets or sentences)" for k in over], "next": "shorten and run tailor again"}
+    not_put, cv_pdf = [], ""
+    if own:                                             # their own file is the CV; the drawn one is for a form that takes only a PDF
+        cv_out, cv_pdf = cv_out[:-4] + ".docx", cv_out
+        not_put, longer = ownfile.write(own, cv_out, f, cv_data)
+        if longer > 0:
+            os.remove(cv_out)
+            return {"ok": False, "id": e["id"], "refused": [f"cv: {longer} characters longer than the words it replaces in their own file, which could run onto another page: shorten the headline or the bullets by that much"], "next": "shorten and run tailor again"}
     wj(os.path.join(folder, "posting.json"), {k: e.get(k) for k in ("title", "company", "location", "url", "source", "text")})
     wj(os.path.join(folder, "cv.json"), cv_in); wj(os.path.join(folder, "letter.json"), letter_in)
     e.update({"state": "ready", "folder": folder, "cv": cv_out, "letter": letter_out, "tailored": int(time.time())})
+    e.pop("cv_pdf", None)
+    if cv_pdf:
+        e["cv_pdf"] = cv_pdf
     e.pop("written_by", None)
     if getattr(a, "by", ""):
         e["written_by"] = a.by
     save_ledger(rows)
-    return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder, "not_printed": left_out(cv_data, f, layout()),
+    return {"id": e["id"], "state": "ready", "cv": cv_out, "letter": letter_out, "folder": folder, "not_printed": fewer(cv_data, f) + not_put if own else left_out(cv_data, f, layout()),
             "next": f"applying: jobs.py apply {e['id']} (the jobs skill, 'Applying'); `jobs.py page` shows them all"}
 
 
@@ -65,7 +110,7 @@ def beside_facts(e):
     data = check_cv(cv, f, e)[0]
     own = {r["title"]: r["bullets"] for x in f["experience"] for r in x["roles"]}
     return {"reworded": [{"role": r["title"], "now": b, "was": nearest(b, own[r["title"]])[0]} for x in data["experience"] for r in x["roles"] for b in r["bullets"] if b not in own[r["title"]]],
-            "not_printed": left_out(data, f, layout())}
+            "not_printed": fewer(data, f) if layout().get("own_file") else left_out(data, f, layout())}
 
 
 def preview(kind="cv", look=None):

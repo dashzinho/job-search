@@ -25,7 +25,7 @@ FIELDS = {
     "judged": (NUMBER, "when"), "judged_by": (str, "the AI that scored it, when the app asked one"), "fit_before": (NUMBER, "before it was judged again"), "why_before": (TEXT, ""),
     "declined": (NUMBER, "when they said no"),
     # its documents
-    "folder": (str, ""), "cv": (str, "the PDF"), "letter": (str, "the PDF"), "tailored": (NUMBER, "when"), "written_by": (str, "the AI that wrote them, when the app asked one"),
+    "folder": (str, ""), "cv": (str, "the PDF, or their own Word file"), "cv_pdf": (str, "beside their own Word file: a drawn one, for a form that takes only a PDF"), "letter": (str, "the PDF"), "tailored": (NUMBER, "when"), "written_by": (str, "the AI that wrote them, when the app asked one"),
     "write_failed": (dict, "{at, why}: what the check refused when the app last tried to write them"),
     # its form
     "resolve_at": (NUMBER, "when the employer's own form was last looked for"),

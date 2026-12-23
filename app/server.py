@@ -208,6 +208,8 @@ def profile_put(which, body, part=False):
         value = {**there, **value}
     if which == "layout":
         value = {k: v for k, v in value.items() if k in ("design", "accent", "sections", "titles", "headline", "letter", "pages", "paper")}
+        if there.get("own_file"):
+            value["own_file"] = there["own_file"]               # chosen through a route of its own, which looks into the file
     if which == "criteria":
         value = {**{k: v for k, v in value.items() if k not in SWITCHES}, **{k: there[k] for k in SWITCHES if k in there}}
         for d in value.get("rubric") or []:
@@ -380,6 +382,8 @@ def api(method, path, q, body):
             except (ValueError, TypeError):
                 raise Bad("that file did not arrive whole: try adding it again")
             return A.add(body.get("name") or "notes", data, body.get("kind") or "", body.get("text"))
+        if a == "own-file" and method == "POST":
+            return C.use_own_file(body.get("name"))
         if a == "materials" and len(seg) == 2 and method == "DELETE":
             return A.remove(seg[1])
         if a == "materials" and len(seg) == 3 and seg[2] == "kind" and method == "POST":

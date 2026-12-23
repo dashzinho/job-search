@@ -107,7 +107,7 @@ async function openPosting(id, again) {
   try { p = await api("postings/" + id); } catch (e) { toast(e.message); return; }
   const act = (label, fn, cls) => button(label, async () => { await fn(); closePanel(); render(); }, cls);
   const applyUrl = safeUrl((p.apply || {}).url) || safeUrl(p.url);
-  const docs = (p.files || []).filter((f) => /\.pdf$/i.test(f)).map((f) => h("a", { class: "btn", href: `/api/file/${p.id}/${encodeURIComponent(f)}`, target: "_blank", rel: "noopener" }, /letter/i.test(f) ? "Letter" : "CV"));
+  const word = (p.files || []).some((f) => /\.docx$/i.test(f)), docs = (p.files || []).filter((f) => /\.(pdf|docx)$/i.test(f)).map((f) => h("a", { class: "btn", href: `/api/file/${p.id}/${encodeURIComponent(f)}`, target: "_blank", rel: "noopener" }, /_CV\.docx$/i.test(f) ? "CV (your file)" : /_CV\.pdf$/i.test(f) ? (word ? "CV as a PDF, drawn" : "CV") : "Letter"));
   const w = p.writing || {}, canWrite = ["fit", "ready", "needs_him"].includes(p.state);
   const writeBox = canWrite ? h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "flex", style: "gap:12px" },
       docs.length ? [h("b", {}, "Your documents"), docs, p.folder ? button("Folder", () => api(`postings/${p.id}/open-folder`, "POST"), "quiet") : null, h("div", { class: "spacer" })] : null,

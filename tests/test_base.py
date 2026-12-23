@@ -140,7 +140,7 @@ class Log(unittest.TestCase):
 class Modules(unittest.TestCase):
     def test_each_stands_on_the_ones_before_it(self):
         """every part of the core loads by itself: none needs the front door, none goes round in a circle"""
-        for m in ("base", "postings", "checks", "search", "boards", "documents", "applying", "tracking", "page"):
+        for m in ("base", "postings", "checks", "search", "boards", "ownfile", "documents", "applying", "tracking", "page"):
             r = subprocess.run([sys.executable, "-c", f"import sys, app.{m}; assert 'app.core' not in sys.modules"], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, m + r.stderr)
 

@@ -326,7 +326,9 @@ def do(form, f, d, p, ctx, files, look=False):
             ok = all(x.lower() in shown for x in names) or loc.evaluate("(e) => (e.files || []).length") == len(names)
             return ("done", ", ".join(names)) if ok else ("ask", A.question(f.get("short") or f["label"])[:120])
         if act == "upload":
-            path = files.get(d["file"])
+            path, takes = files.get(d["file"]), loc.get_attribute("accept") or ""
+            if d["file"] == "cv" and files.get("cv_pdf") and takes and not re.search(r"\.docx|wordprocessingml|application/\*|\*/\*", takes, re.I):
+                path = files["cv_pdf"]                             # their own file is a Word file, and this form takes none
             if not path or not os.path.isfile(path):
                 return "ask", f"the {d['file']} file is missing"
             if f.get("value") and os.path.basename(path).lower() == f["value"].lower():

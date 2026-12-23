@@ -52,6 +52,7 @@
     document.querySelectorAll('#' + l + ' li').forEach((li) => li.onclick = () => { set(li.textContent); document.getElementById(b).textContent = li.textContent; document.getElementById(l).hidden = true; });
   }
   if (q.get('wall')) { f.remove(); document.body.insertAdjacentHTML('beforeend', '<form><h2>Sign in</h2><label>Email <input type="email" name="u"></label><label>Password <input type="password" name="p"></label><button>Sign in</button></form>'); }
+  if (q.get('pdf')) document.getElementById('cv').accept = '.pdf';
   if (q.get('ask')) document.getElementById('extra').innerHTML = '<label for="x">Describe your favourite forecasting method *</label><textarea id="x" name="method" required></textarea>';
   if (q.get('human')) document.getElementById('human').innerHTML = '<iframe src="/hcaptcha.com/captcha/v1/frame" width="300" height="80"></iframe>';
   if (q.get('closed')) { f.remove(); document.getElementById('closed').hidden = false; }

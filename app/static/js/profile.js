@@ -170,7 +170,7 @@ async function pWant(P, M) {
   return out;
 }
 
-async function pLook(P) {
+async function pLook(P, M) {
   const L = P.layout || {}; L.design = L.design || "timeline"; L.accent = L.accent || "#005599"; L.letter = L.letter || {};
   const ALL = ["experience", "education", "skills", "interests"]; L.sections = (L.sections && L.sections.length ? L.sections : ALL).filter((s) => ALL.includes(s)); L.titles = L.titles || {};
   const frame = h("iframe", { class: "preview", title: "Preview" });
@@ -196,7 +196,15 @@ async function pLook(P) {
   paintTabs();
   const ready = P.facts.name && (P.facts.experience || []).length;
   if (ready) show();
-  return [h("h1", {}, "Your CV and letter"), h("p", { class: "ink2" }, "How every CV and letter written for you looks and is built. If you gave it a CV of yours, its sections and their order were taken from it; change anything."),
+  const words = M.materials.filter((m) => /\.docx$/i.test(m.name));
+  const own = h("select", { "aria-label": "Your own file" }, h("option", { value: "" }, "One of the designs below"), words.map((m) => h("option", { value: m.name, selected: m.name === L.own_file }, m.name)));
+  const useOwn = async () => { const r = await api("own-file", "POST", { name: own.value }); toast(r.say); if (!r.own_file) return render();
+    said.replaceChildren(h("p", { class: "small" }, r.say), h("p", { class: "small" }, r.opening ? `This sentence is replaced by one written for each posting: "${r.opening}"` : "It has no paragraph at the top that could be written for each posting, so none is put in."),
+      r.not_there.length ? h("div", { class: "small ink2" }, "Not found in the file, so it is never changed there: ", h("ul", { style: "margin:4px 0 0;padding-left:18px" }, r.not_there.map((x) => h("li", {}, x)))) : ""); };
+  const said = h("div", {});
+  const mine = h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, "Your own CV file"), h("p", { class: "small ink2" }, "A Word file of yours can be your CV as it is: for each posting only its points, its opening and its skills are reworded or left out, in their places. It is sent as a Word file; a form that takes only a PDF gets the drawn design."),
+    words.length ? h("div", { class: "flex", style: "gap:8px;flex-wrap:wrap" }, own, button("Use this", useOwn, "sm")) : h("p", { class: "small muted" }, "Add your CV as a .docx under About you first. A PDF cannot be written into."), said);
+  return [h("h1", {}, "Your CV and letter"), h("p", { class: "ink2" }, "How every CV and letter written for you looks and is built. If you gave it a CV of yours, its sections and their order were taken from it; change anything."), mine,
     h("div", { class: "card" }, h("h3", { style: "margin-top:0" }, "Design"), designs,
       field("Accent colour", h("input", { type: "color", value: L.accent, onchange: (e) => { L.accent = e.target.value; paintDesigns(); saveAndShow(); } })),
       h("h3", {}, "Sections of the CV"), h("div", { class: "hint" }, "Tick, rename and order them as you want them."), order,

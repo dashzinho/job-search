@@ -76,6 +76,12 @@ used). A CV can have sections of your own besides (certifications, publications,
 profile holds that a CV leaves out is said when it is written. If you gave it a CV, its sections and
 their order were taken from yours. A preview is drawn from your facts.
 
+Or keep your CV exactly as it is: add it as a Word file (.docx) and choose it under "Your own CV file". For each posting
+only its points, its opening and its skills are reworded, put in another order or left out, in their places; every other
+byte of the file stays, and the new words are never longer than the old ones. It is sent as a Word file, and a form that
+takes only a PDF gets the drawn design. A PDF cannot be written into: open it in Word or LibreOffice, save it as .docx and
+see that it still looks right. Open the first one or two it writes and look at them: the app cannot see a page.
+
 ## Every day
 
 **Today** shows what is next: what waits for you, new postings to score, what is ready to send, your best fits

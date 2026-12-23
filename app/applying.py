@@ -176,7 +176,7 @@ def cmd_apply(a):
     name = str(f.get("name") or "").split()
     acct = next((x for x in rj(ACCOUNTS, []) if x.get("host") == host), None)
     return {"id": e["id"], "title": e["title"], "company": e["company"], "start_at": url, "posting": e.get("url"), "how": ap.get("method") or "unknown",
-            "host": host, "family": fam, "files": {"cv": e["cv"], "letter": e["letter"]},
+            "host": host, "family": fam, "files": {"cv": e["cv"], "letter": e["letter"], **({"cv_pdf": e["cv_pdf"]} if e.get("cv_pdf") else {})},
             "letter_text": "\n\n".join((rj(os.path.join(e.get("folder") or "", "letter.json"), {}) or {}).get("paragraphs") or []),
             "him": {"first_name": " ".join(name[:-1]) or (name[0] if name else ""), "last_name": name[-1] if name else "", "email": f.get("email"), "phone": f.get("phone"),
                     "city": f.get("location"), "linkedin": f.get("linkedin"), "github": f.get("github")},
