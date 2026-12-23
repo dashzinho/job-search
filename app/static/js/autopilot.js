@@ -106,7 +106,7 @@ async function openPosting(id, again) {
   let p;
   try { p = await api("postings/" + id); } catch (e) { toast(e.message); return; }
   const act = (label, fn, cls) => button(label, async () => { await fn(); closePanel(); render(); }, cls);
-  const applyUrl = safeUrl((p.apply || {}).url) || safeUrl(p.url);
+  const applyUrl = safeUrl((p.apply || {}).url) || safeUrl(p.url), byHand = (p.next || {}).key === "by_hand";
   const word = (p.files || []).some((f) => /\.docx$/i.test(f)), docs = (p.files || []).filter((f) => /\.(pdf|docx)$/i.test(f)).map((f) => h("a", { class: "btn", href: `/api/file/${p.id}/${encodeURIComponent(f)}`, target: "_blank", rel: "noopener" }, /_CV\.docx$/i.test(f) ? "CV (your file)" : /_CV\.pdf$/i.test(f) ? (word ? "CV as a PDF, drawn" : "CV") : "Letter"));
   const w = p.writing || {}, canWrite = ["fit", "ready", "needs_him"].includes(p.state);
   const writeBox = canWrite ? h("div", { class: "card", style: "margin-bottom:14px" }, h("div", { class: "flex", style: "gap:12px" },
@@ -131,13 +131,13 @@ async function openPosting(id, again) {
     h("div", { class: "head" }, fitBox(p.fit, true), h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650;font-size:17px" }, p.title), h("div", { class: "t2" }, p.company + (p.location ? " · " + p.location : ""))), h("button", { class: "btn quiet", onclick: closePanel, "aria-label": "Close" }, "✕")),
     h("div", { class: "body" }, trackBox(p), writeBox, scoreBars(p) ? h("div", { class: "card", style: "margin:0 0 14px" }, scoreBars(p)) : null, facts, h("h3", {}, "Your note"), note,
       S.rubric.length ? h("details", { style: "margin-top:14px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "Score it yourself"), h("div", { style: "margin-top:10px" }, judgeForm(p.id, p.scores, () => { closePanel(); render(); }))) : null,
-      (p.to_copy || []).length ? h("details", { style: "margin-top:10px", open: !!p.by_hand }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "Your answers, to copy into a form"),
-        p.by_hand ? h("p", { class: "small ink2" }, p.by_hand + ".") : null,
+      (p.to_copy || []).length ? h("details", { style: "margin-top:10px", open: byHand }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "Your answers, to copy into a form"),
+        byHand ? h("p", { class: "small ink2" }, p.next.word + ".") : null,
         p.to_copy.map((x) => h("div", { class: "flex small", style: "gap:10px;margin-top:6px;flex-wrap:nowrap" }, h("span", { class: "muted", style: "width:34%" }, x.what), h("span", { style: "flex:1;min-width:0;overflow-wrap:anywhere" }, x.say), button("Copy", async () => { await navigator.clipboard.writeText(x.say); toast("Copied"); }, "sm quiet")))) : null,
       p.site_notes ? h("details", { style: "margin-top:10px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "What is known about this careers site"), h("div", { class: "posting small" }, p.site_notes.replace(/<!--.*?-->\s*/s, ""))) : null,
       h("h3", {}, "The posting"), h("div", { class: "posting" }, p.text || "(no text was kept)")),
     h("div", { class: "foot" }, applyUrl ? h("a", { class: "btn " + (p.state === "ready" ? "primary" : ""), href: applyUrl, target: "_blank", rel: "noopener noreferrer" }, p.state === "ready" ? "Apply on their site" : "Open the posting") : null,
-      p.state === "ready" && !p.by_hand ? button("Fill in the form for me", () => autoFill(p.id)) : null,
+      p.state === "ready" && !byHand ? button("Fill in the form for me", () => autoFill(p.id)) : null,
       p.state !== "applied" ? act("I applied", async () => { await api(`postings/${p.id}/applied`, "POST", {}); toast("Marked as applied"); }) : null, h("div", { class: "spacer" }),
       p.state === "applied" ? null : p.state !== "skipped" ? act("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) throw new Error("Left as it was"); await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); }, "quiet danger") : act("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); })));
   panel.classList.add("on"); $("shade").classList.add("on"); $("shade").onclick = closePanel;

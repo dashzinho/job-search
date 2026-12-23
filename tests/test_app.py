@@ -267,11 +267,13 @@ class Api(unittest.TestCase):
         code, r = self.call("/api/postings?state=fit&region=west")
         self.assertEqual([p["id"] for p in r["postings"]], [pid])
         self.assertNotIn("text", r["postings"][0])
+        self.assertEqual(r["postings"][0]["next"], {"key": "documents", "word": "needs its CV and letter", "questions": []})
         self.assertEqual(self.call("/api/postings?state=fit&region=rest")[1]["total"], 0)
         self.call(f"/api/postings/{pid}/note", "POST", {"note": "call them"})
         self.call(f"/api/postings/{pid}/applied", "POST", {"note": "sent on their site"})
         code, r = self.call("/api/postings/" + pid)
         self.assertEqual((r["state"], r["note"], r["text"]), ("applied", "call them", "the posting"))
+        self.assertNotIn("next", r)
         self.assertEqual(self.call("/api/summary")[1]["counts"]["applied"], 1)
 
     def test_decline_and_restore(self):
@@ -280,6 +282,23 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("/api/postings/" + pid)[1]["state"], "skipped")
         self.call(f"/api/postings/{pid}/restore", "POST")
         self.assertEqual(self.call("/api/postings/" + pid)[1]["state"], "new")
+
+    def test_i_applied_can_be_taken_back(self):
+        pid = self.call("/api/postings", "POST", {"title": "Buyer", "company": "Firm Two"})[1]["id"]
+        before = C.find(pid)[1]
+        for state in ("new", "fit", "ready", "needs_him", "skipped"):
+            rows, e = C.find(pid)
+            e["state"] = state
+            C.save_ledger(rows)
+            self.call(f"/api/postings/{pid}/applied", "POST")
+            self.call(f"/api/postings/{pid}/stage", "POST", {"stage": "interview", "when": "2030-01-15"})
+            self.call(f"/api/postings/{pid}/restore", "POST")
+            self.assertEqual(C.find(pid)[1], {**before, "state": state})             # as if never sent: no day, no stage, no history
+        self.call(f"/api/postings/{pid}/applied", "POST")
+        rows, e = C.find(pid)
+        e["auto"] = {"result": "sent"}                                               # the site said it arrived: that is no slip of theirs
+        C.save_ledger(rows)
+        self.assertEqual(self.call(f"/api/postings/{pid}/restore", "POST")[0], 400)
 
     def test_a_ruled_out_title_is_passed_over_at_once(self):
         r = self.call("/api/postings", "POST", {"title": "Nurse", "company": "Clinic"})[1]

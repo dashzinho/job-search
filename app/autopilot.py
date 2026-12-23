@@ -445,21 +445,28 @@ def stage_of(e, accounts=None):
     if left:
         drafts = e.get("form_drafts") or {}
         n = sum(1 for q in left if q["question"] in drafts)
-        return "questions", f"{len(left)} question{'s' if len(left) != 1 else ''} of its form need you" + (f" ({n} drafted)" if n else "")
+        return "questions", f"{len(left)} question{'s of its form need' if len(left) != 1 else ' of its form needs'} you" + (f" ({n} drafted)" if n else "")
     if a.get("result") in ("needs_him", "unsure", "failed") and a.get("why"):
         return "needs_you", a["why"]
     return "go", "can be filled and sent"
+
+
+def next_of(e, accounts=None):
+    """what an open posting waits for, the same for the page, its API and `auto board`: {key, word, questions: the ones of its form still open, each with what was drafted for it}"""
+    key, word = stage_of(e, accounts)
+    drafts = e.get("form_drafts") or {}
+    return {"key": key, "word": word,
+            "questions": [{**q, "draft": (drafts.get(q["question"]) or {}).get("text"), "problems": (drafts.get(q["question"]) or {}).get("problems")} for q in still_open(e)] if key == "questions" else []}
 
 
 def board():
     """the open postings by where they stand, for the page"""
     accounts, rows = C.rj(C.ACCOUNTS, []), []
     for e in sorted([e for e in C.ledger() if e["state"] in C.OPEN_FITS], key=lambda e: -int(e.get("fit") or 0)):
-        key, word = stage_of(e, accounts)
-        drafts = e.get("form_drafts") or {}
-        rows.append({"id": e["id"], "title": e["title"], "company": e["company"], "fit": e.get("fit"), "state": e["state"], "stage": key, "word": word, "auto": e.get("auto"),
+        now = next_of(e, accounts)
+        rows.append({"id": e["id"], "title": e["title"], "company": e["company"], "fit": e.get("fit"), "state": e["state"], "stage": now["key"], "word": now["word"], "auto": e.get("auto"),
                      "found_own_form": bool((e.get("apply") or {}).get("resolved")),
-                     "questions": [{**q, "draft": (drafts.get(q["question"]) or {}).get("text"), "problems": (drafts.get(q["question"]) or {}).get("problems")} for q in still_open(e)] if key == "questions" else [],
+                     "questions": now["questions"],
                      "picture": os.path.basename(e["auto"]["shot"]) if (e.get("auto") or {}).get("shot") and os.path.dirname(e["auto"]["shot"]) == (e.get("folder") or "-") else None})
     L, today = limits(), dt.date.today().isoformat()
     sent = sum(1 for x in tried() if x.get("day") == today and x.get("mode") == "send" and x.get("result") in ("sent", "unsure"))
@@ -490,7 +497,7 @@ def prepare(limit=8, note=lambda **k: None, lock=None, again_days=0):
 
 
 
-def said_yes(jid, words="pressed \"Apply for me\" in the app"):
+def said_yes(jid, words="pressed \"Send it for me\" in the app"):
     """their yes to THIS posting, given in the app's own page (server.py): it holds for six hours, like a yes said aloud"""
     rows, e = C.find(jid)
     e["yes_at"], e["yes_words"] = int(time.time()), words
@@ -498,19 +505,19 @@ def said_yes(jid, words="pressed \"Apply for me\" in the app"):
     return e["id"]
 
 
-def session(limit=6, note=lambda **k: None, yes=False):
+def session(limit=6, note=lambda **k: None, yes=False, ids=None):
     """one sitting: every ready posting whose form can go, one after the other. Sent where their yes holds; else filled in a window they send from.
-    `yes`: they pressed "apply to all of these for me" in the app: that is their yes to each one."""
+    `yes`: they pressed "Send these for me" in the app: that is their yes to each one. `ids`: only these, all of them."""
     done = []
-    for e in [e for e in sorted(C.ledger(), key=lambda e: -int(e.get("fit") or 0)) if e["state"] == "ready"]:
-        if len(done) >= limit:
+    for e in [e for e in sorted(C.ledger(), key=lambda e: -int(e.get("fit") or 0)) if e["state"] == "ready" and (ids is None or e["id"] in ids)]:
+        if len(done) >= (limit if ids is None else len(ids)):
             break
         if stage_of(e)[0] not in ("go", "to_check"):
             continue
         note(step=f"{e['title']} at {e['company']}", id=e["id"])
         try:
             if yes:
-                said_yes(e["id"], "pressed \"Apply to all for me\" in the app")
+                said_yes(e["id"], "pressed \"Send these for me\" in the app")
             r = one(e["id"], wait=True, show=None if yes else True, review=not yes)
         except C.Refused as ex:
             if "day's limit" in str(ex):

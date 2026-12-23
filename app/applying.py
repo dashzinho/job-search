@@ -232,7 +232,23 @@ def mark_applied(e, by, note=""):
     note = " ".join(str(note or "").split())[:400]
     today = dt.date.today().isoformat()
     e.update({"state": "applied", "applied_on": today, "by": by, "proof": note or "marked as applied by hand", "stage": "applied", "outcome": "", "when": "",
-              "history": [{"at": today, "what": "applied", "note": note}]})
+              "history": [{"at": today, "what": "applied", "note": note, "was": e["state"]}]})
+    return e
+
+
+def restore(e):
+    """a posting passed over goes back to be scored; one marked as applied by a slip is where it was, as if never sent"""
+    if e["state"] != "applied":
+        for k in ("declined", "twin"):
+            e.pop(k, None)
+        e.update({"state": "new", "fit_before": e.get("fit"), "why_before": e.get("why")})
+        return e
+    if (e.get("auto") or {}).get("result") == "sent":
+        raise Refused("that application was sent, and the site confirmed it: close it under Applications instead (withdrawn, rejected, no answer)")
+    was = (e.get("history") or [{}])[0].get("was") or ("ready" if e.get("cv") else "new" if e.get("fit") is None else "fit")
+    for k in ("applied_on", "by", "proof", "stage", "outcome", "when", "history"):
+        e.pop(k, None)
+    e["state"] = was
     return e
 
 

@@ -127,7 +127,7 @@ The actions you may use (any number, in order; leave the list empty when they on
 {"do": "judge"}                                   score the postings that wait
 {"do": "write", "ids": ["..."]}                   write the CV and the letter for these fits (three at most a message)
 {"do": "decline", "id": "...", "why": "their reason"}        they do not want this posting
-{"do": "restore", "id": "..."}                    a posting passed over goes back to be scored
+{"do": "restore", "id": "..."}                    a posting passed over goes back to be scored; one marked as applied by mistake is open again
 {"do": "applied", "id": "...", "note": "..."}     they say they applied to it themselves
 {"do": "note", "id": "...", "note": "..."}
 {"do": "stage", "id": "...", "stage": "replied|interview|offer|closed", "note": "what they said happened", "when": "the day of an interview, if said", "outcome": "rejected|withdrawn|no answer|accepted (only with closed)"}
@@ -215,11 +215,9 @@ def ask(text, lock, start_search):
                         C.cmd_decline(NS(id=e["id"], why=str(a.get("why") or "")[:300]))
                         did.append(f"Passed over: {e['title'][:60]} ({e['company'][:30]}).")
                     elif do == "restore":
-                        for k in ("declined", "twin"):
-                            e.pop(k, None)
-                        e.update({"state": "new", "fit_before": e.get("fit"), "why_before": e.get("why")})
+                        sent = C.restore(e)["state"] != "new"
                         C.save_ledger(rows)
-                        did.append(f"Back to be scored: {e['title'][:60]}.")
+                        did.append(f"{'Not applied after all' if sent else 'Back to be scored'}: {e['title'][:60]}.")
                     elif do == "applied":
                         C.mark_applied(e, "by hand, said in the app", a.get("note") or "")
                         C.save_ledger(rows)

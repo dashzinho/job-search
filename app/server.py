@@ -33,9 +33,11 @@ class Bad(Exception):
 
 def brief(e, accounts=None):
     """a posting as a list shows it: everything but its text"""
+    from . import autopilot as P
     tier, via = C.how_of(e, accounts)
     return {**{k: v for k, v in e.items() if k not in ("text", "_how")}, "region": C.region_of(e.get("location")), "apply_via": via, "apply_tier": tier,
             "has_documents": bool(e.get("cv") and os.path.isfile(e.get("cv") or "")),
+            **({"next": P.next_of(e, accounts)} if e["state"] in C.OPEN_FITS else {}),
             **({"stage": C.stage_of(e), "history": C.history_of(e), "waiting_days": C.waiting_days(e), "follow_up_due": C.follow_up_due(e)} if e.get("state") == "applied" else {})}
 
 
@@ -61,7 +63,7 @@ def summary():
             "questions_open": [q for q, v in (answers.get("_questions") or {}).items() if not str(v).strip()],
             "judging": W.STATE.get("judge"), "sourcing": W.STATE.get("sources"), "drafts": {k: W.STATE.get("draft-" + k) for k in ("profile", "criteria")},
             "proposals": [k for k in ("profile", "criteria") if A.proposal(k)], "name": (C.facts().get("name") or "").split(" ")[0],
-            "update": U.state(), "writer": ai.name(), "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
+            "update": U.state(), "writer": ai.name(), "writer_here": bool(ai.name()) and ai.here(ai.chosen()[0]), "writing": {k: v for k, v in work.now().items() if v.get("running") and v.get("kind") == "write"},
             "round": last_round(), "search": dict(C.PROGRESS), "home": C.HOME, "folder": C.jobs_folder()}
 
 
@@ -103,9 +105,7 @@ def posting(pid):
     b["files"] = sorted(n for n in os.listdir(folder)) if folder and os.path.isdir(folder) else []
     b["cv_beside_facts"] = C.beside_facts(e)
     if e["state"] in ("ready", "needs_him"):
-        from . import autopilot as P
-        stage, word = P.stage_of(e)
-        b["by_hand"], b["to_copy"] = word if stage == "by_hand" else None, C.to_copy(e)
+        b["to_copy"] = C.to_copy(e)
     b["site_notes"] = C.notes_of(C.host_of((e.get("apply") or {}).get("url") or e.get("url") or "")) or None if (e.get("apply") or {}).get("url") or e.get("url") else None
     return b
 
@@ -149,7 +149,7 @@ def autopilot(seg, body):
     if act == "prepare":
         return run_auto("prepare", lambda note: P.prepare(int(body.get("limit") or 8), note=note, lock=LOCK))
     if act == "session":
-        return run_auto("session", lambda note: P.session(int(body.get("limit") or 6), note=note, yes=body.get("send") is True))
+        return run_auto("session", lambda note: P.session(int(body.get("limit") or 6), note=note, yes=body.get("send") is True, ids=body.get("ids")))
     if act == "signin":
         return run_auto("signin", lambda note: P.signin(str(body.get("at") or "")))
     if act == "run":
@@ -298,7 +298,7 @@ def api(method, path, q, body):
     if a == "postings" and len(seg) == 3 and seg[2] == "auto" and method == "POST":      # minutes long: not under the lock
         from . import autopilot as P
         pid = C.find(seg[1])[1]["id"]
-        if body.get("send") is True:                                # "Apply for me", pressed in the page: their yes to this one. Sent with no window.
+        if body.get("send") is True:                                # "Send it for me", pressed in the page: their yes to this one. Sent with no window.
             with LOCK:
                 P.said_yes(pid)
             return run_auto(pid, lambda note: P.one(pid, wait=True, review=False))
@@ -327,11 +327,9 @@ def api(method, path, q, body):
                 return C.cmd_judge(NS(id=pid, fit=body.get("fit"), scores=",".join(f"{k}={v}" for k, v in sc.items()), out=body.get("out") or "", why=body.get("why") or "judged by hand"))
             if act == "decline":
                 return C.cmd_decline(NS(id=pid, why=body.get("why") or ""))
-            if act == "restore":      # back to be judged again, whatever passed it over
+            if act == "restore":
                 rows, e = C.find(pid)
-                for k in ("declined", "twin"):
-                    e.pop(k, None)
-                e.update({"state": "new", "fit_before": e.get("fit"), "why_before": e.get("why")})
+                C.restore(e)
                 C.save_ledger(rows)
                 return brief(e)
             if act == "applied":      # the person applied themselves and says so

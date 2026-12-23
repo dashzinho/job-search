@@ -10,7 +10,7 @@ os.environ["JOBS_STRICT"] = "1"                      # a posting with a field th
 os.environ["JOBS_HOME"] = HOME
 os.environ.pop("JOBS_HOST", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import account as K, autofill as A, autopilot as P, core as C, mailbox as M, vault as V      # noqa: E402
+from app import account as K, autofill as A, autopilot as P, core as C, mailbox as M, server as S, vault as V      # noqa: E402
 
 PACKET = {"him": {"first_name": "Robin", "last_name": "Example", "email": "robin@example.org", "phone": "+41 79 555 01 02", "city": "Bern, Switzerland", "linkedin": "https://www.linkedin.com/in/robin-example", "github": ""},
           "answers": {"salary_expectation": "95'000 CHF", "notice_period": "3 months", "work_permit": "C permit", "current_salary": "ask me when a form needs it"},
@@ -182,6 +182,24 @@ class Around(unittest.TestCase):
         self.assertEqual([q["question"] for q in P.still_open(e)], ["Password"])
         self.assertEqual(e["form_answers"], {"Why do you want to work at Northwind Foods?": "I plan supply."})
         self.assertEqual(P.board()["counts"]["questions"], 1)
+        n = S.api("GET", "/api/postings/" + self.id, {}, {})["next"]           # the posting says itself what it waits for
+        self.assertEqual((n["key"], n["word"], [q["question"] for q in n["questions"]]), ("questions", "1 question of its form needs you", ["Password"]))
+        self.assertEqual(S.api("GET", "/api/postings", {"state": "ready"}, {})["postings"][0]["next"], n)
+
+    def test_a_sitting_takes_only_the_ones_they_ticked(self):
+        rows = C.ledger()
+        for i in range(2, 5):
+            e, _ = C.put(rows, f"https://boards.greenhouse.io/northwind/jobs/{i}", f"Planner {i}", f"Wind {i}", "Bern", "test", "We plan.")
+            e.update({"state": "ready", "fit": 90 - i})
+        C.save_ledger(rows)
+        ids, ran = [e["id"] for e in rows], []
+        with mock.patch.object(P, "one", lambda jid, **how: ran.append(jid) or {"id": jid, "result": "sent"}):
+            r = P.session(yes=True, ids=[ids[1], ids[3]])
+            self.assertEqual((ran, r["say"]), ([ids[1], ids[3]], "2 of 2 sent."))
+            self.assertEqual([bool(C.find(i)[1].get("yes_at")) for i in ids], [False, True, False, True])
+            ran.clear()
+            P.session(yes=True, limit=3)
+            self.assertEqual(len(ran), 3)
 
     def test_after_one_send_without_a_proof_a_hiring_system_waits_for_them(self):
         folder = os.path.join(HOME, "applications", "stop")
@@ -222,7 +240,7 @@ class Around(unittest.TestCase):
         self.assertIn("own browser", word)
         from app import server
         p = server.posting(self.id)
-        self.assertEqual(p["by_hand"], word)
+        self.assertEqual(p["next"]["word"], word)
         self.assertIn({"what": "Notice period", "say": "3 months"}, p["to_copy"])
         self.assertIn({"what": "E-mail", "say": "robin@example.org"}, p["to_copy"])
 
