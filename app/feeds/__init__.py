@@ -19,7 +19,7 @@ A new board is one more file and one more line in ALL."""
 import datetime as dt, json, re, time, urllib.parse, urllib.request
 
 from .. import log, vault
-from ..base import HOME, criteria, fold, ledger
+from ..base import HOME, Refused, criteria, fold, ledger
 from ..postings import key_of, plainly_not, put, twin_of
 from ..search import UA, keep_new, plain, progress
 from . import efinancialcareers, jobs_ch, arbeitsagentur, arbeitnow, adzuna, himalayas
@@ -85,19 +85,24 @@ def set_key(name, secret=None, forget=False):
     """a key the person pasted on their page (never one an agent typed): kept by vault.py, never written anywhere else"""
     f = BY.get(ALIAS.get(name, name))
     if not f or not f.KEY:
-        from ..base import Refused
         raise Refused("that board takes no key")
     if forget:
         vault.forget(HOME, "feed-" + f.NAME)
     elif secret is not None:
         parts = [str(p).strip() for p in (secret if isinstance(secret, list) else str(secret).split(":"))]
         if len(parts) != len(f.KEY["parts"]) or not all(parts) or any(re.search(r"[\s:]", p) or not p.isascii() for p in parts):
-            from ..base import Refused
             raise Refused(f"{f.LABEL} needs: " + " and ".join(f.KEY["parts"]))
         if not vault.put(HOME, "feed-" + f.NAME, ":".join(parts)):
-            from ..base import Refused
             raise Refused("this computer has no place to keep a key safely: install the keyring package, or set " + " and ".join(f.KEY["env"]) + " before starting the app")
     return state()
+
+
+def searches(c, query=""):
+    """what is typed into the boards: the one search asked for, or theirs"""
+    said = [query] if query else [s for s in c.get("searches") or [] if str(s).strip()]
+    if not said:
+        raise Refused("there is nothing to search for yet: say what you look for first (Profile, What you want; the field \"Typed into job boards\")")
+    return said
 
 
 class Ctx:
@@ -107,7 +112,7 @@ class Ctx:
         self.country = land(c)
         self.code = code(c)
         self.query = a.query or ""
-        self.searches = [a.query] if a.query else [s for s in c.get("searches") or [] if str(s).strip()]
+        self.searches = searches(c, a.query)
         rest = getattr(a, "region", "") == "rest"
         self.places = (c.get("search_places_rest") or [""]) if rest else (c.get("search_places") or [""])
         self.days = a.days or int(c.get("max_age_days", 30))
@@ -160,6 +165,7 @@ def cmd_search(a):
     """what is new on the boards that are on for this person, newest first; a posting seen before costs nothing; saved
     board by board, so that a run cut short keeps what it found"""
     c = criteria()
+    searches(c, a.query)
     only = ALIAS.get(getattr(a, "source", "") or "", getattr(a, "source", "") or "")
     rows, seen, added, skipped, errors = ledger(), set(), [], 0, []
     known = {e.get("feed_id") for e in rows if e.get("feed_id")} | {e.get("efc_id") for e in rows if e.get("efc_id")}

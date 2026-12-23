@@ -160,7 +160,28 @@ def save_profile(path, value):
 PROFILE = data("profile")
 prof = lambda name: os.path.join(PROFILE, name)
 facts = lambda: rj(prof("facts.json"), {})
-criteria = lambda: rj(prof("criteria.json"), {})
+
+
+# What the example profile held in place of values until its fields became empty. A profile made then may still hold these sentences: they are no answers.
+EXAMPLES = {"kinds of role or employer they do not want at all, one per line, in plain words", "how many years they have and which seniority they want", "where the job must be",
+            "cities or regions a posting may be in", "cities the boards are asked for, one search each; empty = the whole country", "City, Country", "five to eight searches, the best first",
+            "what to type into a job board: role names, in the languages of the country",
+            "words one of which a title must contain to be looked at (from the start of a word; three letters or fewer only as a whole word)", "words that rule a title out at once",
+            "their current employer", "employers they do not want"}
+EXAMPLE_RUBRIC = [("work", 40, "EXAMPLE, rewrite for this person. 10: exactly the work they want day to day. 5: half of it. 0: none of it."),
+                  ("sector", 20, "EXAMPLE. 10: a sector they named. 5: a neighbouring one. 0: anything else."),
+                  ("reach", 40, "EXAMPLE. 10: asks what they have. 5: one real gap. 0: far too senior or a must-have they lack.")]
+
+
+def criteria():
+    """what they look for (criteria.json)"""
+    real = lambda v: "" if isinstance(v, str) and v in EXAMPLES else [x for x in v if not (isinstance(x, str) and x in EXAMPLES)] if isinstance(v, list) else v
+    c = {k: real(v) for k, v in rj(prof("criteria.json"), {}).items()}
+    if [(d.get("key"), d.get("weight"), d.get("guide")) for d in c.get("rubric") or [] if isinstance(d, dict)] == EXAMPLE_RUBRIC:
+        c["rubric"] = []
+    return c
+
+
 ANSWERS = prof("answers.json")
 PROJECTS = prof("projects.json")
 LAYOUT = prof("layout.json")              # how their CV and letter look and are built (render.py says what it may hold)

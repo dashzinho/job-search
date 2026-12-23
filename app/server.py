@@ -175,6 +175,7 @@ def autopilot(seg, body):
 
 
 def run_search(body):
+    feeds.searches(C.criteria(), body.get("query") or "")            # nothing to search for is said at once, not in the background
     def go(note):
         r = F.look(body.get("query") or "", body.get("region") or "", body.get("source") or "", int(body.get("days") or 0), note=lambda **k: C.progress(k["step"]))
         note(say=r["say"], errors=r["errors"])
@@ -190,7 +191,7 @@ def profile_get():
             style = f.read()
     except FileNotFoundError:
         style = ""
-    return {**{k: C.rj(C.prof(n), {}) for k, n in PROFILE_FILES.items() if k != "style"}, "style": style}
+    return {**{k: C.rj(C.prof(n), {}) for k, n in PROFILE_FILES.items() if k != "style"}, "criteria": C.criteria(), "style": style}
 
 
 def profile_put(which, body, part=False):

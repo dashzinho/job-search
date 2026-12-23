@@ -152,9 +152,10 @@ THE STATE says what is settled and what is open. First the four needed things, i
 2. want. Ask what they look for in their own words; follow up at most three times on what is missing among the kind
    of work, the sectors, where, their level, what they do not want. Then put into "goal" what they said, first
    person, their words stitched together, nothing added, and say only that you are working out their search.
-3. applying. THE STATE lists the form answers still missing. Ask two or three related ones at a time. Put into
-   "answers" what they said, under those keys only. What the profile plainly states you may fill in unasked
-   (years_experience, sign_off_name, address_city). What they would rather not give: "ask me when a form needs it".
+3. applying. THE STATE lists the form answers still missing. Ask for the permit or the right to work, the notice
+   period, the earliest start and the salary; the others are asked when a form asks them. Put into "answers" what they
+   said, under those keys only. What the profile plainly states you may fill in unasked (years_experience,
+   sign_off_name, address_city). What they would rather not give: "ask me when a form needs it".
 4. sources (where to look). Offer to find the job boards and employers that fit them and to check which ones can be
    read; they agree: "suggest_sources": true, and say only that it takes a minute or two. Sites they search on
    themselves: each address they give goes into "sites". They want neither: "no_own_sites": true.

@@ -63,7 +63,8 @@ What the app never does by itself is what you never do without their yes: send a
 ## First time: setup (about ten minutes)
 
 `jobs.py setup` makes the profile from the examples when it is not there and lists what is still to ask, in order.
-One question at a time; write each answer into the file it names, in their words. The examples explain every field.
+One question at a time; write each answer into the file it names, in their words. `_fields` in
+criteria.json says what each field takes.
 Their own job sites (bookmarked searches) are onboarded one by one with `board add` and `board read` (or by them, in
 the app under Sources). From their goal you derive the searches, the title words and the rubric yourself and read the
 rubric back. Until `setup` says it is set up, do not search or judge.

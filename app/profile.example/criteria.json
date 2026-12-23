@@ -1,67 +1,45 @@
 {
-  "_": "What the person is looking for. `goal` is in their own words and is what a posting is judged against; you derive the rest from it with them. Remove the example values.",
+  "_": "What the person is looking for. `goal` is in their own words and is what a posting is judged against; you derive the rest from it with them. What each field takes is under _fields.",
+  "_fields": {
+    "goal": "their own words: the kind of work, the sectors, where, their level, what they do not want, and what it should lead to",
+    "rubric": "three to five of {key, name, weight, guide}. The guide says what earns which score, e.g. \"10: exactly the work they want day to day. 5: half of it. 0: none of it.\"",
+    "exclude": "kinds of role or employer they do not want at all, one per line, in plain words",
+    "experience": "how many years they have and which seniority they want",
+    "location_rule": "where the job must be",
+    "country": "{name, code}: Switzerland, CH",
+    "places": "cities or regions a posting may be in",
+    "search_places": "cities the boards are asked for, one search each; empty = the whole country",
+    "linkedin_places": "City, Country",
+    "linkedin_searches": "five to eight searches, the best first",
+    "searches": "what to type into a job board: role names, in the languages of the country",
+    "title_any": "words one of which a title must contain to be looked at (from the start of a word; three letters or fewer only as a whole word)",
+    "not": "words that rule a title out at once",
+    "not_companies": "their current employer, and employers they do not want"
+  },
   "goal": "",
-  "rubric": [
-    {
-      "key": "work",
-      "name": "The work",
-      "weight": 40,
-      "guide": "EXAMPLE, rewrite for this person. 10: exactly the work they want day to day. 5: half of it. 0: none of it."
-    },
-    {
-      "key": "sector",
-      "name": "Sector",
-      "weight": 20,
-      "guide": "EXAMPLE. 10: a sector they named. 5: a neighbouring one. 0: anything else."
-    },
-    {
-      "key": "reach",
-      "name": "Within reach",
-      "weight": 40,
-      "guide": "EXAMPLE. 10: asks what they have. 5: one real gap. 0: far too senior or a must-have they lack."
-    }
-  ],
+  "rubric": [],
   "min_fit": 70,
-  "exclude": [
-    "kinds of role or employer they do not want at all, one per line, in plain words"
-  ],
-  "experience": "how many years they have and which seniority they want",
-  "location_rule": "where the job must be",
+  "exclude": [],
+  "experience": "",
+  "location_rule": "",
   "notes": [],
   "country": {
-    "name": "Switzerland",
-    "code": "CH"
+    "name": "",
+    "code": ""
   },
   "regions": [],
-  "places": [
-    "cities or regions a posting may be in"
-  ],
-  "search_places": [
-    "cities the boards are asked for, one search each; empty = the whole country"
-  ],
+  "places": [],
+  "search_places": [],
   "search_places_rest": [
     ""
   ],
-  "linkedin_places": [
-    "City, Country"
-  ],
-  "linkedin_searches": [
-    "five to eight searches, the best first"
-  ],
+  "linkedin_places": [],
+  "linkedin_searches": [],
   "max_age_days": 30,
-  "searches": [
-    "what to type into a job board: role names, in the languages of the country"
-  ],
-  "title_any": [
-    "words one of which a title must contain to be looked at (from the start of a word; three letters or fewer only as a whole word)"
-  ],
-  "not": [
-    "words that rule a title out at once"
-  ],
-  "not_companies": [
-    "their current employer",
-    "employers they do not want"
-  ],
+  "searches": [],
+  "title_any": [],
+  "not": [],
+  "not_companies": [],
   "languages": [
     "en"
   ],

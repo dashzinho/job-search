@@ -428,6 +428,9 @@ def cmd_style(a):
         return {"style": None, "say": "No style of his own: the general rules of the skill apply."}
 
 
+NEEDED = ("work_permit", "notice_period", "earliest_start", "salary_expectation")      # what nearly every form asks; the rest of answers.json is asked when a form does
+
+
 def cmd_setup(a):
     """the profile of the person this works for: makes the folder from the examples when it is not there, and says what is still to ask"""
     made = []
@@ -438,20 +441,19 @@ def cmd_setup(a):
             shutil.copy(os.path.join(ex, n), prof(n))
             made.append(n)
     f, c, ans, pr = facts(), criteria(), rj(ANSWERS, {}), rj(PROJECTS, {})
-    blank_c = rj(os.path.join(ex, "criteria.json"), {})
-    own = lambda *keys: all(c.get(k) and c.get(k) != blank_c.get(k) for k in keys)   # still the example's placeholder is not an answer
-    blank = [k for k, v in ans.items() if not k.startswith("_") and not str(v).strip()]
+    said = lambda *keys: all(c.get(k) for k in keys)
+    blank = [k for k in NEEDED if k in ans and not str(ans[k]).strip() and not (k == "work_permit" and str(ans.get("authorised_to_work") or "").strip())]
     steps = [
         ("who you are", "about", bool(f.get("name") and f.get("experience")),
          "His CV: a file of his, or his LinkedIn profile saved as a PDF by him (on his profile: More, Save to PDF). Write facts.json from it in his words and read it back to him; only what he confirms stays.",
          "facts.json"),
         ("where applications are sent from", "about", bool(f.get("email")), "Which e-mail address and phone number go on applications?", "facts.json: email, phone"),
         ("what you want", "want", bool(c.get("goal")), "In his own words: what kind of work, in which sectors, and what he wants it to lead to. Keep his words as criteria.goal.", "criteria.json: goal"),
-        ("what is out", "want", own("exclude"), "What he does not want at all (kinds of role, kinds of company, his current employer, levels too junior or too senior).", "criteria.json: exclude, not, not_companies, experience"),
-        ("where", "want", bool(c.get("country")) and own("places"), "Which country, which cities or regions, and whether the shortlist is split by region.", "criteria.json: country, places, search_places, regions, linkedin_places"),
-        ("how a posting is scored", "want", own("rubric"), "From his goal, write three to five dimensions (what makes a role good for HIM), each with a weight and a 0-10 guide; read them back to him.", "criteria.json: rubric, min_fit"),
-        ("what to look for", "want", own("searches", "title_any"), "Derive the searches and the title words from his goal and sectors; he need not be asked.", "criteria.json: searches, title_any, linkedin_searches"),
-        ("what forms ask", "applying", not blank, "Ask each missing answer once (work permit, notice period, salary expectation, address...): " + (", ".join(blank) or "none missing"), "jobs.py answers set KEY \"value\""),
+        ("what is out", "want", said("exclude"), "What he does not want at all (kinds of role, kinds of company, his current employer, levels too junior or too senior).", "criteria.json: exclude, not, not_companies, experience"),
+        ("where", "want", any(feeds.land(c).values()) and said("places"), "Which country, which cities or regions, and whether the shortlist is split by region.", "criteria.json: country, places, search_places, regions, linkedin_places"),
+        ("how a posting is scored", "want", said("rubric"), "From his goal, write three to five dimensions (what makes a role good for HIM), each with a weight and a 0-10 guide; read them back to him.", "criteria.json: rubric, min_fit"),
+        ("what to look for", "want", said("searches", "title_any"), "Derive the searches and the title words from his goal and sectors; he need not be asked.", "criteria.json: searches, title_any, linkedin_searches"),
+        ("what forms ask", "applying", not blank, "Ask each missing answer once: " + (", ".join(blank) or "none missing") + ". The other answers (address, date of birth...) are asked when a form asks them.", "jobs.py answers set KEY \"value\""),
         ("what a letter can draw on", "about", bool(pr.get("projects") or pr.get("interests") or pr.get("none")), "His own projects and interests, each in a sentence or two of his.", "projects.json"),
         ("job sites of your own", "sources", bool(rj(BOARDS, [])) or bool(c.get("no_own_sites")),
          "Do they already search on sites of their own (bookmarked searches with filters, employers' careers pages)? Each one: jobs.py board add NAME --url ADDRESS, then jobs.py board read NAME to learn it. None: set no_own_sites to true in criteria.json.",

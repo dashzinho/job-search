@@ -347,10 +347,6 @@ def accept_criteria(body=None):
         raise C.Refused("this draft cannot be accepted yet: it does not say what you are looking for, or how to score it")
     C.cmd_setup(None)                                   # makes the profile folder from the examples when it is not there
     c = C.criteria()
-    blank = example("criteria.json")
-    for k in ("experience", "location_rule", "places", "search_places", "linkedin_places", "linkedin_searches", "searches", "title_any", "not", "not_companies", "exclude"):
-        if c.get(k) == blank.get(k):                    # still the example's placeholder
-            c[k] = "" if isinstance(blank.get(k), str) else []
     c.update({k: p[k] for k in CRITERIA_KEYS if k in p})
     C.save_profile(C.prof("criteria.json"), c)
     try:

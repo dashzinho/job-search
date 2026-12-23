@@ -1,12 +1,13 @@
 """python -m unittest discover tests      (from the project folder; touches nothing in ./data)"""
 import json, os, shutil, sqlite3, sys, tempfile, threading, unittest, urllib.error, urllib.request
 from types import SimpleNamespace as NS
+from unittest import mock
 
 HOME = tempfile.mkdtemp(prefix="jobs-test-")
 os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
 os.environ["JOBS_HOME"] = HOME                      # before the app is imported: it reads this once
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app import core as C, server as S, store      # noqa: E402
+from app import base, core as C, feeds, server as S, store      # noqa: E402
 
 CRITERIA = {
     "goal": "work in supply planning", "country": "CH", "min_fit": 70,
@@ -371,6 +372,55 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("/api/sites/" + sites[0]["key"], "DELETE")[0], 200)
         self.assertEqual(self.call("/api/sites")[1]["sites"], [])
         self.assertEqual(self.call("/api/sites", "POST", {"name": "bad", "url": "javascript:alert(1)"})[0], 400)
+
+
+class Fresh(unittest.TestCase):
+    """somebody who only just started, without an AI"""
+
+    def setUp(self):
+        reset()
+        shutil.rmtree(C.PROFILE)
+        C.cmd_setup(None)
+
+    def open(self, area=""):
+        return [t["step"] for t in C.cmd_setup(None)["to_do"] if t["area"].startswith(area)]
+
+    def test_the_example_is_no_answer(self):
+        c = C.criteria()
+        self.assertEqual({k: v for k, v in c.items() if v and k in ("goal", "rubric", "exclude", "experience", "places", "search_places", "searches", "title_any", "not", "not_companies")}, {})
+        self.assertFalse(any(feeds.land(c).values()))
+        C.wj(C.prof("facts.json"), {**C.facts(), "name": "Robin Example"})
+        self.assertIn("who you are", self.open("about"))                                # a name alone is no CV
+        self.assertEqual(self.open("want"), ["what you want", "what is out", "where", "how a posting is scored", "what to look for"])
+
+    def test_nothing_is_searched_without_words_to_search_for(self):
+        for old in ({}, {"searches": ["what to type into a job board: role names, in the languages of the country"], "country": {"name": "Switzerland", "code": "CH"}}):
+            C.wj(C.prof("criteria.json"), {**C.rj(C.prof("criteria.json"), {}), "goal": "planning", **old})        # a profile from before still holds the example's sentences
+            with mock.patch("urllib.request.urlopen", side_effect=AssertionError("nothing may be asked")):
+                with self.assertRaises(C.Refused):
+                    C.cmd_search(NS(query="", region="", source="", days=0))
+                with self.assertRaises(C.Refused):
+                    S.api("POST", "/api/search", {}, {})
+        self.assertFalse(S.C.PROGRESS["running"])
+
+    def test_an_older_profile_that_still_holds_the_examples_sentences(self):
+        C.wj(C.prof("criteria.json"), {"goal": "", "experience": "how many years they have and which seniority they want", "places": ["cities or regions a posting may be in", "Bern"],
+                                       "not_companies": ["their current employer", "employers they do not want"], "rubric": [{"key": k, "name": k, "weight": w, "guide": g} for k, w, g in base.EXAMPLE_RUBRIC]})
+        c = C.criteria()
+        self.assertEqual((c["experience"], c["places"], c["not_companies"], c["rubric"]), ("", ["Bern"], [], []))
+        self.assertEqual(S.api("GET", "/api/profile", {}, {})["criteria"], c)
+        own = [{"key": "work", "name": "The work", "weight": 50, "guide": "10: plans."}]
+        C.wj(C.prof("criteria.json"), {"rubric": own})
+        self.assertEqual(C.criteria()["rubric"], own)
+
+    def test_four_answers_are_enough_to_start(self):
+        self.assertEqual(self.open("applying"), ["what forms ask"])
+        for k, v in (("authorised_to_work", "Yes"), ("notice_period", "3 months"), ("earliest_start", "in spring")):
+            C.cmd_answers(NS(what="set", key=k, value=[v], posting=""))
+        self.assertEqual(self.open("applying"), ["what forms ask"])
+        C.cmd_answers(NS(what="set", key="salary_expectation", value=["ask me"], posting=""))
+        self.assertEqual(self.open("applying"), [])
+        self.assertIn("date_of_birth", S.summary()["answers_missing"])                  # asked when a form asks it
 
 
 def tearDownModule():
