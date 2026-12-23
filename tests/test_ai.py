@@ -1,6 +1,7 @@
 """The parts that work with a model, tested with a stand-in for it (no agent is called, nothing is sent anywhere)."""
-import io, json, os, shutil, sys, tempfile, threading, unittest, zipfile
+import io, json, os, shutil, sys, tempfile, threading, time, unittest, zipfile
 from types import SimpleNamespace as NS
+from unittest import mock
 
 HOME = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")
 os.environ["JOBS_STRICT"] = "1"                      # a posting with a field that app/posting.py does not know is an error here
@@ -214,6 +215,28 @@ class Documents(WithModel):
         self.assertIn("THE CHECKER REFUSED", m.asked[2])
         self.assertTrue(os.path.isfile(r["cv"]) and os.path.isfile(r["letter"]))
 
+    def test_any_number_can_be_asked_for_and_two_are_written_at_a_time(self):
+        self.model("")
+        ids, at_once, most = [posting(title=f"Data Analyst {i}")["id"] for i in range(5)], [], []
+
+        def slow(pid, lock=None, note=None):
+            at_once.append(pid)
+            most.append(len(at_once))
+            time.sleep(0.05)
+            at_once.remove(pid)
+            return {"ok": True, "tries": 1}
+        with mock.patch.object(W, "write", slow):
+            for pid in ids:
+                self.assertTrue(W.start(pid)["started"])
+            with self.assertRaisesRegex(C.Refused, "being written already"):
+                W.start(ids[-1])
+            self.assertEqual(W.STATE[ids[-1]]["step"], "waiting for its turn")
+            for _ in range(100):
+                if not any(s["running"] for s in W.STATE.values()):
+                    break
+                time.sleep(0.05)
+        self.assertEqual((len(most), max(most), [s["error"] for s in W.STATE.values()]), (5, 2, [""] * 5))
+
     def test_what_stays_untrue_is_never_drawn(self):
         e = posting()
         C.cmd_judge(NS(id=e["id"], fit=None, scores="work=9,reach=9", out="", why="good"))
@@ -290,7 +313,6 @@ class Talking(WithModel):
     """setting up by answering questions"""
 
     def wait(self, key):
-        import time
         for _ in range(100):
             if not (W.STATE.get(key) or {}).get("running"):
                 return

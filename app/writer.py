@@ -5,7 +5,7 @@ employer, title, date, number and tool must be in the person's facts), and what 
 model to be fixed, a few times at most. Nothing is sent anywhere by this.
 
     python jobs.py write ID          the same from the command line"""
-import json, os, shutil, tempfile
+import json, os, shutil, tempfile, threading
 from types import SimpleNamespace as NS
 
 from . import ai, core as C, log, ownfile, work
@@ -211,16 +211,23 @@ def write(pid, lock=None, note=lambda **k: None):
         shutil.rmtree(work, ignore_errors=True)
 
 
+TURN = threading.Semaphore(2)          # so many are written at once; the others wait
+
+
 def start(pid, lock=None):
-    """the same in the background, for the page"""
+    """the same in the background, for the page. Any number can be asked for."""
     _, e = C.find(pid)
     pid = e["id"]
     if not ai.ready():
         raise C.Refused(ai.lacks(ai.chosen()[0]))
 
+    def in_turn(note):
+        note(step="waiting for its turn")
+        with TURN:
+            return write(pid, lock, note=note)
+
     def after(r):
         good = r.get("ok", True)
         return {"refused": [] if good else r.get("refused") or [], "error": "" if good else r.get("say", ""), "tries": r.get("tries")}
-    work.start(pid, lambda note: write(pid, lock, note=note), kind="write", most=2, after=after, refused=[], **{"try": 0},
-               busy="this one is being written already", full="two are being written already: wait for one to finish")
+    work.start(pid, in_turn, kind="write", after=after, refused=[], **{"try": 0}, busy="this one is being written already")
     return {"started": True, "id": pid, "with": ai.name()}

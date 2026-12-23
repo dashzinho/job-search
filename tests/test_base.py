@@ -109,15 +109,6 @@ class Work(unittest.TestCase):
         s = self.until_done("t1")
         self.assertEqual((s["say"], s["error"], s["running"]), ("Done.", "", False))
 
-    def test_only_so_many_of_a_kind(self):
-        go = threading.Event()
-        for k in ("w1", "w2"):
-            work.start(k, lambda note: go.wait(5) and {}, kind="w", most=2)
-        with self.assertRaisesRegex(C.Refused, "enough"):
-            work.start("w3", lambda note: {}, kind="w", most=2, full="enough")
-        go.set()
-        self.until_done("w1"), self.until_done("w2")
-
     def test_what_breaks_is_told_and_written_down(self):
         work.start("t2", lambda note: 1 / 0)
         self.assertIn("division", self.until_done("t2")["error"])

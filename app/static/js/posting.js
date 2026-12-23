@@ -15,7 +15,13 @@ const fileUrl = (p, path) => `/api/file/${p.id}/${encodeURIComponent(String(path
 const auto = async (path, body, word) => { const r = await api(path, "POST", body || {}); toast(r.say || word); await render(); pollSoon(); };
 const fillIn = (p) => auto(`postings/${p.id}/auto`, {}, "A window opens with the form filled in. Read it, then press the last button yourself.");
 const prepare = (cls) => button("Prepare everything", () => auto("autopilot/prepare", {}, "Looking for the employers' own forms, reading them, drafting answers. A few minutes."), cls);
-const write = async (ids) => { for (const id of ids) await api(`postings/${id}/write`, "POST"); toast(ids.length > 1 ? "Writing them, one after the other." : "Writing: a minute or two."); await render(); pollSoon(); };
+async function write(ids) {
+  let refused;
+  for (const id of ids) try { await api(`postings/${id}/write`, "POST"); } catch (e) { refused = e; }          // one that is being written already holds up none of the others
+  await render(); pollSoon();
+  if (refused) throw refused;
+  toast(ids.length > 1 ? "Writing them, two at a time." : "Writing: a minute or two.");
+}
 
 // the one next step of a posting, the same wherever it is shown; `there`: in the posting itself, where its questions are
 function nextStep(p, there) {
@@ -33,7 +39,7 @@ function nextStep(p, there) {
 function stageSteps(key, ps) {
   const todo = ps.filter((p) => !S.writing[p.id]), ready = ps.filter((p) => p.state === "ready");
   if (key === "documents" && S.writer && todo.length > 1) return [todo.length > 3 ? button("Write for the top three", () => write(todo.slice(0, 3).map((p) => p.id)), "sm") : null,
-    button(`Write for all ${todo.length}`, () => { if (confirm(`Write a CV and a letter for all ${todo.length}? Each takes a minute or two; they are written one after the other.`)) return write(todo.map((p) => p.id)); }, "sm quiet")];
+    button(`Write for all ${todo.length}`, () => { if (confirm(`Write a CV and a letter for all ${todo.length}? Each takes a minute or two; two are written at a time.`)) return write(todo.map((p) => p.id)); }, "sm quiet")];
   if ((key === "to_check" || key === "by_hand") && !S.auto.running) return [prepare("sm")];
   if (key === "go" && ready.length > 1 && !S.auto.running) return [button("Send these for me", () => reviewAll(ready), "sm"), button("Fill in, I press send", () => auto("autopilot/session", {}, "A window opens for each form, one after the other: read it and press send."), "sm quiet")];
   return [];

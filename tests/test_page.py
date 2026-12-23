@@ -125,11 +125,10 @@ class Page(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(mock.patch.stopall)
-        self.slow, self.started, real = {}, [], S.api
+        self.slow, real = {}, S.api
         for name, value in {"ready": lambda: True, "name": lambda: "Stand-in", "chosen": lambda: ("claude", True), "here": lambda which: False}.items():
             mock.patch.object(ai, name, value).start()
         mock.patch.object(ai, "said", side_effect=AssertionError("no AI is asked here")).start()
-        mock.patch.object(W, "start", lambda pid, lock=None: self.started.append(pid) or {"started": True, "id": pid}).start()
 
         def late(method, path, q, body):
             time.sleep(self.slow.get(path, 0))
@@ -328,6 +327,23 @@ class Page(unittest.TestCase):
         self.page.get_by_label("Filter").fill("buyer")
         self.page.keyboard.press("Enter")
         self.page.wait_for_function("n => document.querySelectorAll('#jobs .job').length < n", arg=n)
+
+    def test_all_that_were_asked_for_are_written(self):
+        go, wrote = threading.Event(), []
+        self.addCleanup(go.set)
+        mock.patch.object(W, "write", lambda pid, lock=None, note=None: go.wait(10) and wrote.append(pid) or {"ok": True}).start()
+        todo = [e["id"] for e in sorted(C.ledger(), key=lambda e: -(e.get("fit") or 0)) if e["state"] == "fit"]
+        self.go("jobs")
+        self.page.locator("#stages").get_by_role("button", name=re.compile("^To decide")).click()
+        W.start(todo[1], None)                                                          # the assistant was asked for one of them meanwhile
+        self.page.get_by_role("button", name="Write for the top three").click()
+        self.page.wait_for_function("() => [...document.querySelectorAll('#jobs .job')].filter((row) => row.querySelector('.spin')).length === 3")
+        self.page.once("dialog", lambda d: d.accept())
+        self.page.get_by_role("button", name="Write for all 21").click()
+        self.page.wait_for_function("() => [...document.querySelectorAll('#jobs .job')].filter((row) => row.querySelector('.spin')).length === 24")
+        go.set()
+        self.page.wait_for_function("() => !document.querySelector('#jobs .spin')")
+        self.assertEqual(sorted(wrote), sorted(todo))
 
     def test_passing_one_over_opens_the_next(self):
         self.go("jobs")
