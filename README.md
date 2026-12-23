@@ -12,8 +12,10 @@ It is built to be used two ways at once, on the same data:
   a local API, and adds what the app cannot do alone: read a job site that only opens in your browser, fill in
   application forms. `SKILL.md` is its manual.
 
-Nothing leaves your computer except the searches themselves and what the agent on your computer sends to its own
-model. There is no account and no server elsewhere.
+Your data is kept on your computer; there is no account with us and no server of ours. What does leave it: the searches,
+to the job boards; what the AI you choose is asked (your facts, your letters, the postings), to whoever runs that AI,
+unless it runs on your computer; an application you send or let the app send, to that employer; and once a day a
+question to GitHub whether there is a newer version.
 
 ## Start
 
@@ -23,7 +25,8 @@ By hand, on Windows: [Python](https://www.python.org/downloads/) 3.10 or newer, 
 https://github.com/dashzinho/job-search`, or Code → Download ZIP and unzip it), then double-click `start.bat`. The
 first start takes a minute: it gives the app its own Python inside this folder with the four small packages it uses
 (the PDFs, reading a PDF, the Excel export, filling in forms), so nothing else on your computer changes. After that
-it opens at http://127.0.0.1:8770 in a few seconds.
+it opens at http://127.0.0.1:8770 in a few seconds. On macOS and Linux: `python3 start.py` in the folder. It is used on
+Windows; on Linux the tests that need no browser run, and little else has been tried there or on macOS.
 
 When a newer version is out, Today says so: one button takes it (with git) or a link downloads it. Your data is in
 `.job-search` in your user folder, never in the app's folder, so an update or deleting the folder leaves it alone.
@@ -49,11 +52,12 @@ posting says which AI scored it and which wrote its documents.
 ## The first ten minutes
 
 The app sets itself up by talking with you: it asks one thing at a time, you answer in your own words or drop your
-CV into the conversation, and it shows you what it understood for you to correct and accept. (Prefer forms? "I would
-rather fill in the forms myself" is under the conversation.) Files can be dropped at any point: a CV, letters, notes
+CV into the conversation, and it shows you what it understood for you to correct and accept. (Prefer forms? Every step on
+Today opens as one.) Files can be dropped at any point: a CV, letters, notes
 on what you want, a job advert you liked; it reads them instead of asking. It first settles four things, then offers
 to go deeper (your projects, how your letters should sound, how your CV looks, sharpening the search), one topic at
-a time, each one skippable. The same conversation stays under Profile → Talk it through for later changes.
+a time, each one skippable. The same conversation is there later too: on the Profile page, what you say to the assistant
+is about you and comes back as a draft to accept.
 
 1. **About you.** Drop in your CV and letters you wrote (PDF, Word, text), or type a few notes: projects you built,
    what you like doing. It drafts your profile from them; you correct it and accept. From then on, a CV or a letter
@@ -75,7 +79,7 @@ their order were taken from yours. A preview is drawn from your facts.
 ## Every day
 
 **Today** shows what is next: what waits for you, new postings to score, what is ready to send, your best fits
-without documents yet, and "Find new jobs". Or just say it in the box at the top.
+without documents yet, and "Find new jobs". Or just say it to the assistant, at the right of every page.
 
 "Find new jobs" reads the boards and your own sites, passes over titles that plainly do not belong, and scores the
 rest: each posting gets 0 to 10 on each of your dimensions, the fit is the weighted average out of 100, and an
@@ -89,8 +93,9 @@ forms a day; it never tries to get past a "prove you are human" check (that one 
 touches LinkedIn or a job board's own apply button. For the rest, an agent with a browser tool can fill in the form
 for you and stop before the last button.
 
-**Hands off.** Under Autopilot → "How much it does alone" you decide how far it goes without you. Each switch is
-yours alone; an agent never sets them.
+**Hands off.** Under Autopilot → "How much it does alone" you decide how far it goes without you. Every
+switch is off until you turn it on, and an agent is told never to; it is your computer, so nothing but that rule stops
+a program that runs as you.
 
 - *Send without asking*: your good fits are sent by themselves, a few a day, for as many days as you choose.
 - *Make accounts for me*: where a career site wants an account (Workday, SuccessFactors and the like), the app makes
@@ -147,9 +152,11 @@ A new board is one small file in `app/feeds/`.
 
 ## What it will not do
 
-- Send an application. Not the page, not the API, not the assistant box. An application goes out only on your yes
-  to the agent that fills in the form.
-- Touch a password, a verification code or a CAPTCHA.
+- Send an application without a yes of yours. That yes is one of these: you press the last button yourself, you press
+  "Apply for me" (one posting) or "Apply to all" (those listed), or you switched on "Send without asking" for some days.
+  Nothing you say to the assistant on the page sends one.
+- Solve or get past a CAPTCHA, ever. Or ask for a password of yours for a career site: it makes and keeps one of its own
+  only where you switched on "Make accounts for me", and reads a code from your mail only where you connected a mailbox.
 - Keep a model's draft as a fact before you accepted it, or print an employer, a date, a number, a tool or a
   qualification that your profile does not hold. (The check goes by words. On invented people in English, German and
   French it let 6 of 98 untrue sentences through, `tests/claims.py`; in other languages it knows names and numbers only.)
@@ -192,7 +199,8 @@ The API, at `http://127.0.0.1:8770/api`. Every request carries the app's key as 
 
 A program that runs the app for you (a voice assistant, say) can plug itself in: set `JOBS_HOST` to a Python file of
 its own with `gate()` (an object that checks that you yourself said yes) and `page(name, body)` (shows a page on your
-screen). Only with such a check can a standing "send without asking" rule exist.
+screen). An agent can then ask for the standing "send without asking" rule and have it set on your word; without
+such a check only you can set it, on the page.
 
 ## Your data
 
@@ -215,7 +223,7 @@ Giving the app to someone else: `python package.py` writes `dist/job-search.zip`
 python tests/run.py
 ```
 
-They run on GitHub too, on Windows, for every change.
+They run on GitHub too, for every change: all of them on Windows, those that need no browser on Linux.
 
 ## Licence
 

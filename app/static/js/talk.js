@@ -100,7 +100,7 @@ function buildDock() {
       h("button", { class: "btn quiet sm", title: "Hide the conversation", "aria-label": "Hide the conversation", onclick: () => dockOpen(false) }, "✕")),
     steps, talk, work, chips,
     h("div", { class: "say" }, h("button", { class: "clip", title: "Add a file: your CV, letters, notes (PDF, Word, text)", "aria-label": "Add a file", onclick: () => pick.click() }, "+"), pick, chat.input, h("button", { class: "send", "aria-label": "Send", onclick: () => chat.send() }, "↑")),
-    h("div", { class: "dockfoot" }, "Everything stays on this computer."),
+    h("div", { class: "dockfoot" }, "Kept on this computer. The AI you chose reads what you write here."),
     h("div", { class: "dropnote" }, "Drop your files here"));
   $("dockfab").onclick = () => dockOpen(!document.body.classList.contains("dock-open"));
   $("dockfab").replaceChildren(icon("spark"), h("span", { class: "lbl" }, "Ask the assistant"));

@@ -24,3 +24,16 @@ jobs:
       - name: The page's script
         shell: bash
         run: for f in app/static/js/*.js; do node --check "$f"; done
+  linux:                                       # what needs no browser: the parts of the app with a way of their own on macOS and Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: The app's packages, without the one that drives a browser
+        run: grep -v '^playwright' requirements.txt | python -m pip install -r /dev/stdin
+      - name: Tests
+        env:
+          JOBS_STRICT: "1"
+        run: python -m unittest discover tests -v

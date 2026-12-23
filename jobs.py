@@ -9,7 +9,7 @@
     python jobs.py linkedin <command>    the LinkedIn helper (plan, script, save, take)
     python jobs.py import FILE.json      take in the postings of an older ledger kept as one JSON file
 
-Your data (postings, profile, accounts) is in ./data unless JOBS_HOME says otherwise."""
+Your data (postings, profile, accounts) is in .job-search in your user folder unless JOBS_HOME says otherwise."""
 import json, os, subprocess, sys, time, urllib.request, webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
