@@ -1,2 +1,2 @@
 """The job search app. Its version: what an update compares with."""
-VERSION = "0.10.0"
+VERSION = "0.10.1"
