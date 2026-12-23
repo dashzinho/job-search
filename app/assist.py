@@ -307,10 +307,17 @@ def proposal(which):
     return C.rj(os.path.join(PROPOSALS, which + ".json"), None)
 
 
+def same_draft(which, body):
+    """a draft can be replaced while they read it: what they accept is the one that was in front of them"""
+    if body and "made" in body and body["made"] != proposal(which).get("made"):
+        raise C.Refused("a newer draft came in while you were reading this one: look at it before you accept")
+
+
 def accept_profile(body=None):
     """the proposal (or the person's corrected version of it) becomes their facts, projects, style and layout"""
     if not proposal("profile"):
         raise C.Refused("there is no draft of your profile waiting: it was accepted already. To change something, edit it under Profile.")
+    same_draft("profile", body)
     p = {**(proposal("profile") or {}), **(body or {})}
     done = []
     if isinstance(p.get("facts"), dict) and p["facts"].get("name"):
@@ -342,6 +349,7 @@ CRITERIA_KEYS = ("goal", "rubric", "min_fit", "exclude", "experience", "location
 def accept_criteria(body=None):
     if not proposal("criteria"):
         raise C.Refused("there is no draft of your search waiting: it was accepted already. To change something, edit it under Profile.")
+    same_draft("criteria", body)
     p = {**(proposal("criteria") or {}), **(body or {})}
     if not p.get("goal") or not p.get("rubric"):
         raise C.Refused("this draft cannot be accepted yet: it does not say what you are looking for, or how to score it")

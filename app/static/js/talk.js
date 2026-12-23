@@ -17,11 +17,21 @@ const chooseAI = () => (S.writer || view !== "today" ? null : h("div", { class: 
 // who gets to read what they write or drop here
 const whoReads = () => (!S.writer ? "Kept on this computer." : S.writer_here ? `Kept on this computer; ${S.writer} reads it here or on your own network.` : `Kept on this computer, and sent to ${S.writer} when it reads or writes for you.`);
 
-// a draft to accept: what they correct in it stays while the page is drawn again, and is gone once it is accepted
-const proposal = (which, value, draw) => editing("draft " + which, JSON.parse(JSON.stringify(value)), draw);
-const accept = async (which, body) => { await api("accept/" + which, "POST", body); delete edits["draft " + which]; delete edits[which === "profile" ? "facts" : "criteria"]; };
+// a draft to accept: what they correct in it stays while the page is drawn again, and is gone once it is accepted or a newer draft took its place
+function proposal(which, value, draw) {
+  const key = "draft " + which;
+  if (edits[key] && edits[key].now.made !== value.made) {
+    if (changed(key)) toast("A newer draft took the place of the one you were correcting. Look at it before you accept.", { bad: true });
+    delete edits[key];
+  }
+  return editing(key, JSON.parse(JSON.stringify(value)), draw);
+}
+async function accept(which, body) {
+  try { await api("accept/" + which, "POST", body); } catch (e) { await render(); throw e; }          // refused, perhaps because a newer one came in: the page shows it
+  delete edits["draft " + which]; delete edits[which === "profile" ? "facts" : "criteria"];
+}
 function profileProposal(prop, after) {
-  return proposal("profile", { facts: prop.facts || {}, projects: prop.projects || {}, style: prop.style || "" }, (d) => h("div", { class: "card proposal" }, h("h3", {}, "A draft of your profile"), h("p", { class: "small ink2" }, "Nothing is kept until you accept. Correct what is wrong: after this, only what stands here may be said about you."),
+  return proposal("profile", { made: prop.made, facts: prop.facts || {}, projects: prop.projects || {}, style: prop.style || "" }, (d) => h("div", { class: "card proposal" }, h("h3", {}, "A draft of your profile"), h("p", { class: "small ink2" }, "Nothing is kept until you accept. Correct what is wrong: after this, only what stands here may be said about you."),
     (prop.questions || []).length ? h("div", { class: "block" }, h("b", { class: "small" }, "Worth checking"), h("ul", { class: "small ink2" }, prop.questions.map((q) => h("li", {}, q)))) : null,
     factsEditor(d.facts, d.projects), h("h3", {}, "How you write (seen in your documents)"), bindArea(d, "style", { rows: 5, "aria-label": "How you write" }),
     h("div", { class: "savebar" }, button("Accept as my profile", async () => { if (!d.facts.name) throw new Error("Your name is missing."); await accept("profile", { ...d, layout: prop.layout || {} }); toast("Your profile is set"); await after(); }, "primary"))));
@@ -29,7 +39,7 @@ function profileProposal(prop, after) {
 function criteriaProposal(prop, after) {
   return proposal("criteria", prop, (d) => h("div", { class: "card proposal" }, h("h3", {}, "A draft of your search and scoring"), h("p", { class: "small ink2" }, "From what you said. Nothing is kept until you accept; change anything that is not you."),
     (prop.questions || []).length ? h("div", { class: "block" }, h("b", { class: "small" }, "It was not sure about"), h("ul", { class: "small ink2" }, prop.questions.map((q) => h("li", {}, q))), h("div", { class: "hint" }, "Just correct the draft where the answer matters.")) : null,
-    criteriaEditor(d, true), h("div", { class: "savebar" }, button("Accept", async () => { const { questions, made, ...kept } = d; await accept("criteria", kept); toast("Your search is set"); await refresh();
+    criteriaEditor(d, true), h("div", { class: "savebar" }, button("Accept", async () => { await accept("criteria", d); toast("Your search is set"); await refresh();
       if (S.counts.fit + S.counts.skipped > 0 && confirm("Score the postings you already have again under this?")) { await api("rejudge", "POST", {}); await api("judge", "POST").catch(() => {}); } await after(); }, "primary"))));
 }
 

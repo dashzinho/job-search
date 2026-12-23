@@ -130,6 +130,16 @@ class Drafts(WithModel):
         self.assertIn("Lisbon", c["goal"])
         self.assertEqual(c["folder"], CRITERIA["folder"])               # what the draft does not speak of stays
 
+    def test_only_the_draft_they_looked_at_is_accepted(self):
+        old = {"rubric": CRITERIA["rubric"], "goal": "What they said first.", "made": 1}
+        for which, accept, seen in (("criteria", A.accept_criteria, old), ("profile", A.accept_profile, {"facts": FACTS, "made": 1})):
+            C.wj(os.path.join(A.PROPOSALS, which + ".json"), {**seen, "made": 2})
+            with self.assertRaisesRegex(C.Refused, "newer draft"):
+                accept(seen)
+            self.assertEqual(A.proposal(which)["made"], 2)              # still there to look at
+            accept({**seen, "made": 2})
+            self.assertIsNone(A.proposal(which))
+
     def test_too_little_to_go_on_is_refused(self):
         self.model({})
         C.wj(C.prof("criteria.json"), {**CRITERIA, "goal": ""})

@@ -243,6 +243,32 @@ class Page(unittest.TestCase):
         self.go("profile/about")
         self.assertEqual((len(said), self.page.get_by_label("Where you live").input_value()), (2, "Bern, Switzerland"))
 
+    def draft(self, place, made):
+        C.wj(os.path.join(A.PROPOSALS, "criteria.json"), {**CRITERIA, "goal": f"Planning, near {place}.", "places": [place], "made": made, "questions": []})
+
+    def test_a_newer_draft_takes_the_place_of_the_one_being_corrected(self):
+        card = self.page.locator(".proposal")
+        self.page.route("**/api/interview", lambda r: r.abort())                                 # the conversation looks for drafts as well: here only the page does
+        self.draft("Thun", 1)
+        self.go("profile/want")
+        card.get_by_label("Places a posting may name").fill("Bern, Thun")
+        self.page.evaluate("() => { document.activeElement.blur(); return render(); }")
+        self.assertEqual(card.get_by_label("Places a posting may name").input_value(), "Bern, Thun")     # the same draft: what they corrected stays
+        self.draft("Lausanne", 2)
+        card.get_by_role("button", name="Accept").click()                                        # before the page knew of it
+        self.page.wait_for_function("() => /newer draft/i.test(document.getElementById('toast').textContent)")
+        self.assertNotIn("Lausanne", json.dumps(C.criteria()))
+        self.settled()
+        self.assertEqual(card.get_by_label("Places a posting may name").input_value(), "Lausanne")
+        card.get_by_label("Places a posting may name").fill("Lausanne, Bern")
+        self.draft("Geneva", 3)
+        self.page.evaluate("() => { document.activeElement.blur(); return render(); }")           # work in the background ended
+        self.assertIn("newer draft", self.text("#toast.on"))
+        self.assertEqual(card.get_by_label("Places a posting may name").input_value(), "Geneva")
+        card.get_by_role("button", name="Accept").click()
+        self.page.wait_for_function("() => document.getElementById('toast').textContent.includes('Your search is set')")
+        self.assertEqual((C.criteria()["goal"], C.criteria()["places"]), ("Planning, near Geneva.", ["Geneva"]))
+
     def test_a_half_typed_job_and_a_half_typed_answer_survive_escape(self):
         self.go("today")
         self.page.get_by_role("button", name="Add a job I found").click()
