@@ -67,7 +67,7 @@ def write_some(limit, lock=None, note=lambda **k: None):
         if good:
             x.pop("write_failed", None)
         else:
-            x["write_failed"] = {"at": int(time.time()), "why": "; ".join(r.get("refused") or [r.get("say") or ""])[:400]}
+            x["write_failed"] = {"at": int(time.time()), "why": C.short("; ".join(r.get("refused") or [r.get("say") or ""]), 600)}
         C.save_ledger(rows)
         (written if good else refused).append({"id": e["id"], "title": e["title"], "company": e["company"]})
     return {"written": written, "refused": refused, "left": max(0, len(todo) - limit)}
@@ -94,10 +94,10 @@ def go(limit=6, lock=None, note=lambda **k: None, by="by hand", look=True):
             try:
                 did[name] = fn()
             except C.Refused as ex:
-                trouble.append(f"{name}: {str(ex)[:200]}")
+                trouble.append(f"{name}: {C.short(ex, 200)}")
                 log.note("round", f"{name}: {ex}", "warn")
             except Exception as ex:
-                trouble.append(f"{name} broke: {str(ex).splitlines()[0][:160] if str(ex) else type(ex).__name__}")
+                trouble.append(f"{name} broke: {C.short(str(ex).splitlines()[0], 160) if str(ex) else type(ex).__name__}")
                 log.caught(f"round {name}")
         if look:
             step("look", "looking for new postings", lambda: F.look(note=note))
@@ -136,16 +136,17 @@ def tell(did, needs, b, trouble):
     if w.get("written"):
         out.append(f"{n(len(w['written']), 'CV and letter', 'CVs and letters')} written.")
     if w.get("refused"):
-        out.append(f"{len(w['refused'])} could not be written from your facts.")
+        out.append(f"{len(w['refused'])} could not be written from your facts: open {'it' if len(w['refused']) == 1 else 'them'} under Jobs to see why.")
     sent = [x for x in (did.get("send") or {}).get("ran") or [] if x.get("result") == "sent"]
     ready = b["counts"]["go"]
     if sent:
         out.append(f"Applied to {', '.join(x['company'] for x in sent[:4])}" + (f" and {len(sent) - 4} more" if len(sent) > 4 else "") + ".")
     elif ready:
         out.append(f"Nothing was sent: {n(ready, 'application')} can go when you say so.")
-    out.append(f"{n(len(needs), 'needs', 'need')} you: " + "; ".join(f"{x['company']} ({x['why'][:60]})" for x in needs[:4]) + ("…" if len(needs) > 4 else ".") if needs else "Nothing needs you.")
+    out.append(f"{n(len(needs), 'needs', 'need')} you: " + "; ".join(f"{x['company']} ({C.short(x['why'], 140)})" for x in needs[:4]) + ("…" if len(needs) > 4 else ".") if needs else "Nothing needs you.")
     if trouble:
-        out.append("Not done: " + "; ".join(t[:120] for t in trouble) + ".")
+        why = "; ".join(t.rstrip(".") for t in trouble)
+        out.append("Not done: " + why + ("" if why.endswith("…") else "."))
     return " ".join(out)
 
 

@@ -98,6 +98,29 @@ class Round(unittest.TestCase):
         self.assertIn("look broke", r["trouble"][0])
         self.assertIn("Not done: look broke", r["say"])
 
+    def test_what_it_says_is_not_cut_in_the_middle(self):
+        self.look(); self.judge()
+        whys = ["the site asks who is there (a human check) before the form: that step is yours", "the site wants a sign-in or an account before the form",
+                "the form asks what only you can answer: " + "how many hours of supervised practice you have on a ward like this one, and where; " * 4]
+        for i, why in enumerate(whys, 1):
+            rows, e = C.find(f"{i:012x}")
+            e.update({"state": "needs_him", "url": f"https://careers.firm{i}.example/{i}", **self.files(), "auto": {"at": "2026-01-01 10:00", "result": "needs_him", "why": why}})
+            C.save_ledger(rows)
+        F.look = lambda **k: (_ for _ in ()).throw(C.Refused("the boards could not be asked: " + "this computer is not online, or the line is slow; " * 3 + "try again later."))
+        say = R.go()["say"]
+        self.assertIn("(the site asks who is there (a human check) before the form: open it, and that step is yours in the window)", say)
+        self.assertIn("(the site wants a sign-in or an account before the form: open it, and that step is yours in the window)", say)
+        self.assertRegex(say, r"Firm3 \(the form asks .* how many hours of…\)")
+        self.assertIn("slow; try again later.", say)
+        self.assertNotIn("..", say)
+        self.assertNotIn(": )", say)
+
+    def test_a_refused_document_says_where_the_reason_is(self):
+        self.look(); self.judge()
+        W.write = lambda pid, lock=None, note=None: {"ok": False, "refused": ["'Kubernetes' is not in the facts of this person"] * 30}
+        self.assertIn("3 could not be written from your facts: open them under Jobs to see why.", R.go()["say"])
+        self.assertRegex(C.find(f"{1:012x}")[1]["write_failed"]["why"], r"(is|not|in|the|facts|of|this|person|'Kubernetes')…$")
+
     def test_only_so_many_documents(self):
         C.wj(C.prof("criteria.json"), {**CRITERIA, "auto": {"documents": 1}})
         r = R.go()

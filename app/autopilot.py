@@ -433,7 +433,7 @@ def stage_of(e, accounts=None):
     if why:
         return "by_hand", "a job board or network: apply there yourself" if "never automated" in why else why
     if a.get("result") in ("needs_him", "not_sent") and a.get("why") and not e.get("form_questions"):
-        return "needs_you", a["why"] + (": open it, and that step is yours in the window" if "sign-in" in a["why"] or "human" in a["why"] else "")
+        return "needs_you", a["why"].removesuffix(": that step is yours") + (": open it, and that step is yours in the window" if "sign-in" in a["why"] or "human" in a["why"] else "")
     if e["state"] == "needs_him" and not e.get("form_questions"):
         return "needs_you", e.get("needs") or "needs you"
     if not e.get("form_checked") and not e.get("form_questions"):

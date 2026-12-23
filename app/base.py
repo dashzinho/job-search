@@ -194,6 +194,12 @@ def fold(s):
     return "".join(c for c in unicodedata.normalize("NFD", str(s or "")) if not unicodedata.combining(c)).casefold()
 
 
+def short(text, n):
+    """a reason for the page: whole when it is not longer than n, else cut at a word, and seen to be cut"""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else re.sub(r"[^\w)\"']+$", "", text[:n + 1].rsplit(" ", 1)[0]) + "…"
+
+
 def find(jid):
     """(what to save, the posting): change the posting, then save_ledger the first"""
     hit = store.like(LEDGER, str(jid or ""))
