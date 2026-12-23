@@ -64,6 +64,8 @@ class TheSameJobElsewhere(unittest.TestCase):
         self.assertEqual(self.headline("I would be glad to work as a plumber at Bridgewater.", "Plumber (domestic)", "Bridgewater", plumber), [])
         self.assertIn("Irwell", self.headline("At Irwell I learnt what I would bring to Bridgewater.", "Plumber", "Bridgewater", plumber)[0])
         self.assertIn("Plumber", self.headline("I am a plumber and would be glad to join Bridgewater.", "Site Manager", "Bridgewater", plumber)[0])
+        other = {"experience": [{"employer": "Завод", "place": "", "period": "", "roles": [{"title": "Сантехник", "period": "", "bullets": ["Ремонт."]}]}]}
+        self.assertIn("Сантехник", self.headline("Сантехник, glad to join Bridgewater.", "Site Manager", "Bridgewater", other)[0])          # a title in other letters is still theirs
         self.assertIn("Tilleuls", self.headline("À la Clinique des Tilleuls, je soigne des patients comme ceux du Centre du Lac.", "Infirmière", "Centre du Lac")[0])
 
 

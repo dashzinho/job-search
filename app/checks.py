@@ -291,7 +291,7 @@ def check_cv(cv, f, e=None):
         said = unnamed(h, e or {})                             # the hospital applied to may be called one like theirs, and the job they seek may be the one they have
         hf, aim = fold(said), {w[:5] for w in title_words(target)}
         first = {fold(w) for w in said.split() if de or w[0].isupper()} - set(fold(company).split())          # "Clinique ..." with a capital may be theirs, "une clinique" is any
-        named = [n for x in f.get("experience", []) for n in [x.get("employer") or ""] + [r["title"] for r in x["roles"] if not {w[:5] for w in title_words(r["title"])} <= aim]
+        named = [n for x in f.get("experience", []) for n in [x.get("employer") or ""] + [r["title"] for r in x["roles"] if not ({w[:5] for w in title_words(r["title"])} or {""}) <= aim]
                  if n and (fold(n) in hf or fold(n.split(" - ")[-1]) in hf
                            or (n == x.get("employer") and len(fold(n).split()[0]) >= 5 and fold(n).split()[0] in first))]
         if named:
