@@ -266,6 +266,24 @@ class Api(unittest.TestCase):
             self.assertEqual(S.token(), key)
         self.assertEqual(S.token(), key)
 
+    def test_several_who_open_a_new_file_at_once_all_get_it(self):
+        failed = []
+
+        def first(path, together):
+            together.wait()
+            try:
+                store.every(path)
+            except sqlite3.Error as ex:
+                failed.append(str(ex))
+        for n in range(10):
+            args = (C.data(f"new-{n}.db"), threading.Barrier(8))
+            at_once = [threading.Thread(target=first, args=args) for _ in range(8)]
+            for t in at_once:
+                t.start()
+            for t in at_once:
+                t.join()
+        self.assertEqual(failed, [])
+
     def test_the_first_requests_of_a_new_person_find_whole_files(self):
         shutil.rmtree(C.PROFILE, ignore_errors=True)
         real, answers = shutil.copy, []

@@ -23,11 +23,23 @@ class Row(dict):
     was = ""
 
 
+def _wal(db):
+    """readers and a writer side by side. A new file takes this from one program at a time, and SQLite does not wait here as it does elsewhere: the first page of a new person asks for several things at once"""
+    until = time.monotonic() + 30
+    while True:
+        try:
+            return db.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError as ex:
+            if "locked" not in str(ex) or time.monotonic() > until:
+                raise
+            time.sleep(0.01)
+
+
 def connect(path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     db = sqlite3.connect(path, timeout=30, isolation_level=None)      # every change says BEGIN itself
     try:
-        db.execute("PRAGMA journal_mode=WAL")
+        _wal(db)
         v = db.execute("PRAGMA user_version").fetchone()[0]
         if v > len(STEPS):
             raise RuntimeError("your postings were last used by a newer version of this app: bring the app up to date")
