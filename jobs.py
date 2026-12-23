@@ -4,7 +4,11 @@
     python jobs.py serve                 run the app in this window (http://127.0.0.1:8770); --port N, --no-open
     python jobs.py <command> [args]      the same things from a command line, one line of JSON each (python jobs.py for the list)
     python jobs.py write ID              the app writes the CV and the letter for one fit itself (with Claude Code or Codex on this computer)
-    python jobs.py material | draft | accept   your documents, and the profile drafted from them (python jobs.py material for the list)
+    python jobs.py material add FILE | remove NAME | list    your documents: a CV, letters, notes about you
+    python jobs.py draft profile | draft criteria "what you want" | accept profile | accept criteria    the profile drafted from them
+    python jobs.py ai                    which AI writes, and what there is to choose
+    python jobs.py boards                the built-in job boards: which are read for you
+    python jobs.py version               is there a newer version? (--now asks at once)
     python jobs.py auto ID | check | queue | status   an application form filled by itself (and sent, when your yes holds)
     python jobs.py linkedin <command>    the LinkedIn helper (plan, script, save, take)
     python jobs.py import FILE.json      take in the postings of an older ledger kept as one JSON file
@@ -54,6 +58,9 @@ def app(argv):
 
 def take_in(path):
     from app import core, store
+    if not os.path.isfile(path):
+        print(json.dumps({"ok": False, "error": f"there is no file {path}"}, ensure_ascii=True))
+        sys.exit(1)
     rows = json.load(open(path, encoding="utf-8-sig"))
     rows = [e for e in rows if isinstance(e, dict) and e.get("id") and e.get("state")]
     core.ledger()                                   # what is here already, so only what differs is written
@@ -105,4 +112,4 @@ if __name__ == "__main__":
         linkedin.main()
     else:
         from app import core
-        core.main()
+        core.main(__doc__)

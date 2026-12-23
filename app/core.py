@@ -22,6 +22,7 @@ The path of one posting:  new -> fit | skipped -> ready (CV and letter written, 
   apply [ID] [--ask | --confirm X]   everything needed to apply to one posting, the notes on its site, and whether the last
                                  button may be pressed (his standing rule, or his yes to this one)
   applied ID --proof ".." | needs-him ID --why ".." [--at URL] | decline ID [--why ".."] (he said no: -> skipped) | failed ID --why ".." | question ID "the form's question"
+  stage ID [--stage replied|interview|offer|closed] [--event ".."] [--note ".."] [--when DAY] [--outcome ".."]     what happened after it was sent
   allow rule [--a-day N] [--until YYYY-MM-DD] | allow status | allow stop     the standing rule, by his spoken yes only
   site HOST | learn HOST --file notes.md      what was learnt about a careers site (or an ATS family: workday, greenhouse...)
   account HOST --login L [--company C]        an account made for him there (never its password)
@@ -53,7 +54,7 @@ from .tracking import (STAGES, OUTCOMES, stage_of, history_of, waiting_days, fol
 from .page import (PAGE, PAGE_ROWS, cmd_page)
 
 
-def main():
+def main(entry=""):
     for stream in (sys.stdout, sys.stderr):                  # names and letters have accents; a Windows console does not by itself
         try:
             stream.reconfigure(encoding="utf-8")
@@ -103,8 +104,11 @@ def main():
                        "allow", "apply", "applied", "needs-him", "decline", "failed", "question", "learn", "site", "account", "book", "rejudge", "setup", "style", "board", "stage"):
             res = globals()["cmd_" + a.cmd.replace("-", "_")](a)
         else:
-            res = {"commands": __doc__.split("\n\n")[1]}
+            res = {"commands": [x.rstrip() for part in (entry.split("\n\n")[1:2] + __doc__.split("\n\n")[2:3]) for x in part.splitlines()]}
         print(json.dumps({"ok": res.pop("ok", True), **res}, ensure_ascii=False))
+    except FileNotFoundError as e:
+        print(json.dumps({"ok": False, "error": f"there is no file {e.filename}"}, ensure_ascii=False))
+        sys.exit(1)
     except Exception as e:
         if type(e).__name__ not in ("Refused", "AppError"):
             raise

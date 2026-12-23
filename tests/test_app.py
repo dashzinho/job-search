@@ -1,5 +1,5 @@
 """python -m unittest discover tests      (from the project folder; touches nothing in ./data)"""
-import json, os, shutil, sqlite3, sys, tempfile, threading, unittest, urllib.error, urllib.request
+import json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, unittest, urllib.error, urllib.request
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -446,6 +446,28 @@ class Fresh(unittest.TestCase):
         C.cmd_answers(NS(what="set", key="salary_expectation", value=["ask me"], posting=""))
         self.assertEqual(self.open("applying"), [])
         self.assertIn("date_of_birth", S.summary()["answers_missing"])                  # asked when a form asks it
+
+
+class CommandLine(unittest.TestCase):
+    """as somebody types it: one line of JSON, whatever they typed"""
+
+    def run_it(self, *words):
+        r = subprocess.run([sys.executable, os.path.join(C.ROOT, "jobs.py"), *words], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "JOBS_HOME": HOME}, timeout=60)
+        self.assertEqual(r.stderr, "")
+        return json.loads(r.stdout)
+
+    def test_alone_it_lists_every_command(self):
+        said = "\n".join(self.run_it()["commands"])
+        for word in ("jobs.py app", "jobs.py write ID", "jobs.py material add FILE", "jobs.py auto", "jobs.py boards", "jobs.py version", "judge ID", "search [", "tailor ID", "board list", "stage ID", "book"):
+            self.assertIn(word, said)
+
+    def test_a_file_that_is_not_there(self):
+        gone = os.path.join(HOME, "gone.pdf")
+        for words in (["material", "add", gone], ["add", "--title", "Nurse", "--company", "Acme", "--text-file", gone], ["import", gone], ["learn", "acme.example", "--file", gone]):
+            r = self.run_it(*words)
+            self.assertFalse(r["ok"], words)
+            self.assertIn("gone.pdf", r["error"], words)
+        self.assertNotIn("~", self.run_it("material", "add", "~/no-such-cv.pdf")["error"])
 
 
 def tearDownModule():

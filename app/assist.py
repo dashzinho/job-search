@@ -381,7 +381,10 @@ def main(argv):
             act = rest[0] if rest else "list"
             if act == "add" and len(rest) > 1:
                 kind = rest[rest.index("--kind") + 1] if "--kind" in rest else ""
-                with open(rest[1], "rb") as f:
+                path = os.path.expanduser(rest[1])                # a Windows console leaves the ~ as it is
+                if not os.path.isfile(path):
+                    raise C.Refused(f"there is no file {path}")
+                with open(path, "rb") as f:
                     return out(add(os.path.basename(rest[1]), f.read(), kind))
             if act == "remove" and len(rest) > 1:
                 return out(remove(rest[1]))
