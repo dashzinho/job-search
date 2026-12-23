@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
 from . import ai, assist as A, core as C, feeds, flow as F, geo as G, interview as I, log, sources as SRC, store, update as U, work, writer as W
+from .base import _free, _write
 
 PORT = int(os.environ.get("JOBS_PORT") or 8770)
 STATIC = os.path.join(C.DIR, "static")
@@ -427,6 +428,7 @@ def api(method, path, q, body):
 class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"      # on Windows "reuse" lets a second program take a port that is in use: never
     daemon_threads = True
+    request_queue_size = 128                   # the page asks for a dozen files at once: with Python's 5, Windows refuses the rest and a script is missing
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -549,16 +551,14 @@ def token():
     """the app's key: made once, kept where only their own account can read it"""
     path = C.data("token")
     try:
-        with open(path, encoding="ascii") as f:
+        with _free(lambda: open(path, encoding="ascii")) as f:
             t = f.read().strip()
         if len(t) >= 20:
             return t
-    except OSError:
+    except FileNotFoundError:                    # only then: a new key locks out every page that is open
         pass
     t = secrets.token_urlsafe(24)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="ascii") as f:
-        f.write(t)
+    _write(path, t)
     return t
 
 

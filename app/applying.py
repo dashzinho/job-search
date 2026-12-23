@@ -1,5 +1,5 @@
 """Applying: who said yes, the standing rule, what is known of each careers site, and what became of an application."""
-import datetime as dt, os, re, shutil, subprocess, tempfile, time
+import datetime as dt, os, re, shutil, subprocess, tempfile, threading, time
 
 from .base import (ANSWERS, BOARDS, DIR, HOST, PROFILE, PROJECTS, Refused, criteria, data, facts, find, fold, ledger, prof, python_with, rj,
     save_ledger, save_profile, wj)
@@ -432,15 +432,19 @@ def cmd_style(a):
 NEEDED = ("work_permit", "notice_period", "earliest_start", "salary_expectation")      # what nearly every form asks; the rest of answers.json is asked when a form does
 
 
+_making = threading.Lock()                   # the page asks for several things at once: none reads a file another is still copying
+
+
 def cmd_setup(a):
     """the profile of the person this works for: makes the folder from the examples when it is not there, and says what is still to ask"""
     made = []
     os.makedirs(PROFILE, exist_ok=True)
     ex = os.path.join(DIR, "profile.example")
-    for n in sorted(os.listdir(ex)) if os.path.isdir(ex) else []:
-        if not os.path.exists(prof(n)):
-            shutil.copy(os.path.join(ex, n), prof(n))
-            made.append(n)
+    with _making:
+        for n in sorted(os.listdir(ex)) if os.path.isdir(ex) else []:
+            if not os.path.exists(prof(n)):
+                shutil.copy(os.path.join(ex, n), prof(n))
+                made.append(n)
     f, c, ans, pr = facts(), criteria(), rj(ANSWERS, {}), rj(PROJECTS, {})
     said = lambda *keys: all(c.get(k) for k in keys)
     blank = [k for k in NEEDED if k in ans and not str(ans[k]).strip() and not (k == "work_permit" and str(ans.get("authorised_to_work") or "").strip())]

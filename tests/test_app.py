@@ -1,5 +1,5 @@
 """python -m unittest discover tests      (from the project folder; touches nothing in ./data)"""
-import json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, unittest, urllib.error, urllib.request
+import json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, threading, time, unittest, urllib.error, urllib.request
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -253,6 +253,34 @@ class Api(unittest.TestCase):
     def test_a_port_in_use_is_not_shared(self):
         with self.assertRaises(OSError):
             S.Server(("127.0.0.1", self.srv.server_address[1]), S.Handler)
+
+    def test_a_burst_of_requests_is_not_refused(self):
+        with S.Server(("127.0.0.1", 0), S.Handler) as busy:                               # it listens, and has not come round to answering yet
+            asked = [socket.create_connection(busy.server_address, timeout=5) for _ in range(20)]
+            for s in asked:
+                s.close()
+
+    def test_the_key_is_not_replaced_while_its_file_cannot_be_read(self):
+        key, real, refused = S.token(), open, [PermissionError(13, "in use")]
+        with mock.patch("builtins.open", lambda *a, **k: (_ for _ in ()).throw(refused.pop()) if refused and str(a[0]) == C.data("token") else real(*a, **k)):
+            self.assertEqual(S.token(), key)
+        self.assertEqual(S.token(), key)
+
+    def test_the_first_requests_of_a_new_person_find_whole_files(self):
+        shutil.rmtree(C.PROFILE, ignore_errors=True)
+        real, answers = shutil.copy, []
+
+        def slowly(a, b):
+            open(b, "w").close()
+            time.sleep(0.02)
+            return real(a, b)
+        with mock.patch.object(shutil, "copy", slowly):
+            at_once = [threading.Thread(target=lambda: answers.append(self.call("/api/summary")[0])) for _ in range(6)]
+            for t in at_once:
+                t.start()
+            for t in at_once:
+                t.join()
+        self.assertEqual(answers, [200] * 6)
 
     def test_the_page_is_served(self):
         with urllib.request.urlopen(self.base + "/", timeout=10) as r:
