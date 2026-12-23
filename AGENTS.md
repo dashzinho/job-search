@@ -40,7 +40,7 @@ How it is laid out. Each file says at its top what it is for; a file uses only t
   invented), `search.py`, `feeds/` (the job boards built in: one file each, picked by the person's country), `boards.py` (their own sites), `ownfile.py` (their own Word file as the CV), `documents.py`, `applying.py`, `tracking.py`, `page.py`.
 - `core.py` the front door to all of these (`core.find`, `core.cmd_search`, ...) and the command line.
 - `ai.py` the only file that knows which AI is asked, and how. A new one is a row in `PROVIDERS`; everything else calls `ai.ask`.
-- `static/` the page: `index.html` loads the scripts of `static/js/` in order (one shared scope, no build step); `base.js` has the small tools, `main.js` starts it.
+- `static/` the page: `index.html` loads the scripts of `static/js/` in order (one shared scope, no build step); `base.js` has the small tools and keeps what is typed, `posting.js` a posting and its next step wherever it is shown, `main.js` starts it.
 - `work.py` everything done in the background. Start nothing long in a thread of your own.
 - On top: `writer.py`, `flow.py`, `assist.py`, `interview.py`, `sources.py` (what a model is asked), `autopilot.py` with
   `formfill.py` (forms, in a browser), `rounds.py` (one posting's whole way, once a day), `autostart.py`, and `server.py` with `static/` (the page).

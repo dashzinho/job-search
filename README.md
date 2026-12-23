@@ -91,8 +91,12 @@ without documents yet, and "Find new jobs". Or just say it to the assistant, at 
 rest: each posting gets 0 to 10 on each of your dimensions, the fit is the weighted average out of 100, and an
 exclusion of yours passes a posting over whatever its scores. "Write CV and letter" takes a minute or two.
 
-Applying is yours: open the posting, send the two PDFs, press "I applied". Or press "Fill in the form for me": for
-an employer's own form that needs no account, a browser window opens with everything filled in from your profile
+**Jobs** has them all: the list, and beside it the posting that is open, with the one thing to do next at its top. The
+list can be narrowed by what a posting waits for (to decide, a question of its form, a step of yours, a form not read
+yet, ready to send, apply yourself), by place, on a map, or by words. The arrow keys, or j and k, go through it.
+
+Applying is yours: open the posting, send the two PDFs, press "I applied" (a slip can be undone). Or press "Fill in, I
+press send": for an employer's own form that needs no account, a browser window opens with everything filled in from your profile
 (your details, your answers, the two PDFs), and you read it and press the last button yourself. A question it cannot
 answer from what you gave is asked once and remembered. It uses the Chrome or Edge you already have. It is an ordinary browser that fills only what a person can see, a few
 forms a day; it never tries to get past a "prove you are human" check (that one is always yours), and it never
@@ -127,13 +131,14 @@ that ended without a confirmation, or at a human check, it sends nothing more by
 you allow it again. Postings on Ashby it leaves to you from the start: your own browser, with the files and your answers
 ready to copy.
 
-The Autopilot page shows where every open posting stands on the way out. "Prepare everything" looks for the
+The Autopilot page shows how many open postings stand at each step on the way out. "Prepare everything" looks for the
 employer's own form when a posting came from a job board, reads each form without typing anything, gathers what the
 forms ask, and drafts the written answers ("Why do you want to work here?") from your facts, checked against them
-like a letter. What only you can answer (a permit, a language level) is asked once and used on every later form.
+like a letter. What only you can answer (a permit, a language level) is asked once, in the posting itself, and used on every later form.
 When a form demands diplomas or certificates of employment, they are taken from the folder for your own papers by
 their file names; a permit or an ID is never sent by itself.
-"Apply now" then goes through everything that is ready in one sitting.
+"Send it for me" on a posting whose form was read shows the letter, the CV and your answers first; "Send these for me" lists
+all that are ready, and you take the tick away from those that should wait.
 
 Where it looks is yours too. Ask it to "find places to look" (in the conversation, or under Sources) and it names
 the job boards of your country and field and the employers that hire people like you, tries each one, and keeps
@@ -159,7 +164,7 @@ A new board is one small file in `app/feeds/`.
 ## What it will not do
 
 - Send an application without a yes of yours. That yes is one of these: you press the last button yourself, you press
-  "Apply for me" (one posting) or "Apply to all" (those listed), or you switched on "Send without asking" for some days.
+  "Send it for me" (one posting) or "Send these for me" (those ticked), or you switched on "Send without asking" for some days.
   Nothing you say to the assistant on the page sends one.
 - Solve or get past a CAPTCHA, ever. Or ask for a password of yours for a career site: it makes and keeps one of its own
   only where you switched on "Make accounts for me", and reads a code from your mail only where you connected a mailbox.
@@ -187,7 +192,8 @@ The API, at `http://127.0.0.1:8770/api`. Every request carries the app's key as 
 | | |
 |---|---|
 | `GET /summary` | counts, the scoring, what is still to set up, work under way |
-| `GET /postings?state=fit,ready&region=&q=&sort=fit\|easy\|new` · `GET /postings/ID` | a list (without texts) · one posting |
+| `GET /postings?state=fit,ready&region=&q=&sort=fit\|easy\|new` · `GET /postings/ID` | a list (without texts) · one posting. An open one says what it waits for: `next: {key, word, questions}` |
+| `GET /autopilot` · `POST /autopilot/session {send, ids}` | where the open ones stand · the ready ones filled in, or sent; `ids`: only these |
 | `POST /postings` | add one: `{title, company, location, url, text}` |
 | `POST /search {judge: true}` · `POST /judge` | search and score · score what waits |
 | `GET /next` · `POST /postings/ID/judge {scores, why, out}` | scoring by hand or by your own agent |

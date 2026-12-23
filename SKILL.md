@@ -43,7 +43,7 @@ same is open to you, and saves you the work when nothing speaks against it:
   itself those it can (`jobs.py board list` shows each site and how it is read). A site marked `browser` is yours
   to read with your browser tool: `jobs.py board read NAME` gives the steps.
 
-The app also fills in an application form for them ("Fill in the form for me" on a posting): a window opens with
+The app also fills in an application form for them ("Fill in, I press send" on a posting): a window opens with
 the form filled from their profile, and they press the last button themselves.
 
 What the app never does by itself is what you never do without their yes: send an application.
@@ -171,7 +171,7 @@ the browser part is there (it needs the Playwright package; missing: ask before 
   of every ready posting (typing nothing), collects what each asks, and drafts the written answers. `jobs.py auto
   board` then says where every open posting stands: `go` (can be filled and sent), `questions`, `needs_you`,
   `to_check`, `documents` (needs its CV and letter first), `by_hand` (a board, or a site that wants an account).
-  The person sees the same on the Autopilot page of the app and can answer there.
+  The person sees the same on the Jobs page of the app and can answer there, in the posting.
 - What a form asks, and who answers:
   - A fact about them (sponsorship, a language level, yes or no): only they answer. Ask them all in one go, then
     `jobs.py answers set KEY "value"` for a standard one (`jobs.py answers` lists them: `authorised_to_work`,
@@ -237,7 +237,7 @@ How it stays welcome on a careers site, and what it will not do:
 - Never LinkedIn, Indeed, Xing or a job board's own apply button: their terms forbid a program, and the person's
   account there matters more than one application.
 - A site that wants an account first (Workday, SuccessFactors and the like) is done WITH them: `jobs.py auto ID
-  --show` (or "Open it for me" in the app) opens it in a window, they sign in or make the account there themselves,
+  --show` (or "Fill in, I press send" in the app) opens it in a window, they sign in or make the account there themselves,
   and the form is filled from there on. What it cannot fill on such a site is left to them in the same window, and
   it still sees the confirming page and marks the posting applied. Without them at a window these are `needs_you`,
   unless they switched `accounts` on: then the app makes the account and signs in by itself, never through "sign in
@@ -305,8 +305,8 @@ or permit number anywhere.
 
 ### What they check
 
-The app: Today (what is next for them), Jobs (the open fits with their scores and how one applies, as a list or on
-a map; and what was passed over, with the reason and a Restore button), Applications (what was sent and where each
+The app: Today (what is next for them), Jobs (the open fits, each with what it waits for and its scores, the open one beside the list, places as chips or on
+a map; what waits to be scored; and what was passed over, with the reason and a Restore button), Applications (what was sent and where each
 stands: heard back, interview, offer, closed; and the accounts made: site and login, never a password), Sources,
 Profile. They decline one there, or you do: `jobs.py decline ID --why ".."`. They applied to one
 themselves: they mark it in the app. `jobs.py book` exports the same to "Job applications.xlsx" in the applications
