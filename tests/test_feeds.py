@@ -45,6 +45,21 @@ class Boards(unittest.TestCase):
     def search(self, **k):
         return C.cmd_search(NS(query=k.get("query", ""), region="", source=k.get("source", ""), days=0))
 
+    def test_a_board_that_only_lacks_a_free_key_is_named(self):
+        self.want(country={"name": "France", "code": "FR"}, goal="infirmière")
+        say = self.search()["say"]
+        self.assertIn("Adzuna covers your country and needs a free key", say)
+        self.assertIn(adzuna.KEY["get"], say)
+        self.want(country={"name": "France", "code": "FR"}, goal="infirmière", sources={"adzuna": False})          # switched off by them: not offered again
+        self.assertNotIn("Adzuna", self.search()["say"])
+        self.want(country={"name": "France", "code": ""}, goal="infirmière")
+        self.assertIn("two letters of France", self.search()["say"])
+
+    def test_what_a_briton_writes_for_the_country(self):
+        self.want(country={"name": "United Kingdom", "code": "UK"}, goal="plumber")
+        self.assertTrue(next(r["covers"] for r in feeds.state() if r["name"] == "adzuna"))
+        self.assertIn("Adzuna", self.search()["say"])
+
     def test_which_boards_are_read(self):
         self.want(country={"name": "Germany", "code": "DE"}, goal="logistics planning in industry")
         on = {r["name"] for r in feeds.state() if r["on"]}

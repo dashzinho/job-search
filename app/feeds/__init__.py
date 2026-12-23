@@ -36,7 +36,8 @@ def land(c):
     x = c.get("country") or {}
     if isinstance(x, str):
         x = {"code": x} if len(x.strip()) == 2 else {"name": x}
-    return {"name": str(x.get("name") or "").strip(), "code": str(x.get("code") or "").strip().upper()}
+    two = str(x.get("code") or "").strip().upper()
+    return {"name": str(x.get("name") or "").strip(), "code": "GB" if two == "UK" else two}
 
 
 def code(c):
@@ -61,6 +62,11 @@ def key(f):
         return k
     parts = [__import__("os").environ.get(e, "").strip() for e in f.KEY["env"]]
     return ":".join(parts) if all(parts) else ""
+
+
+def lacks_key(c):
+    """the boards that would be read for them, were it not for a free key they have not got yet"""
+    return [f for f in ALL if f.KEY and not key(f) and wants(f, c) and (c.get("sources") or {}).get(f.NAME) is not False]
 
 
 def on(f, c):
@@ -161,6 +167,16 @@ def day(stamp, ctx):
         return ""
 
 
+def nothing_read(c):
+    """why no built-in board was read, and what would change it"""
+    if land(c)["name"] and not code(c):
+        return f"No built-in job board was read: the two letters of {land(c)['name']} are missing (Profile, What you want), and they say which boards cover it."
+    keyless = lacks_key(c)
+    if keyless:
+        return " ".join(f"No built-in job board was read: {f.LABEL} covers your country and needs a free key of yours. Get one at {f.KEY['get']} and keep it under Sources." for f in keyless)
+    return "No built-in job board covers your search, so nothing is read there: your own sites are what counts."
+
+
 def cmd_search(a):
     """what is new on the boards that are on for this person, newest first; a posting seen before costs nothing; saved
     board by board, so that a run cut short keeps what it found"""
@@ -217,6 +233,6 @@ def cmd_search(a):
     names = {f.NAME if f.NAME != "jobs_ch" else "jobs.ch": f.LABEL for f in ALL}
     return {"new": added[:60], "found": len(added), "by_source": by, "passed_over": skipped, "waiting": waiting, "read": [f.LABEL for f in read], **({"errors": errors[:5]} if errors else {}),
             "say": f"{len(added)} new postings ({', '.join(f'{n} on {names.get(k, k)}' for k, n in by.items())}), {waiting} waiting for a judgement." if added
-            else ("Nothing new on " + ", ".join(f.LABEL for f in read) + "." if read else "No built-in job board covers your search, so nothing is read there: your own sites are what counts."),
+            else ("Nothing new on " + ", ".join(f.LABEL for f in read) + "." if read else nothing_read(c)),
             **({"own_sites": [b["key"] for b in rj(BOARDS, [])], "own_sites_next": "their own job sites are read one by one: jobs.py board read NAME"} if rj(BOARDS, []) and not a.query else {}),
             **({"next": "judge them one by one: jobs.py next"} if waiting else {})}
