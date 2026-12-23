@@ -36,7 +36,7 @@ and nothing else, no code fence:
 
 
 def look(query="", region="", source="", days=0, note=lambda **k: None):
-    """the boards searched, then each of their own sites that is read as data: {"found", "errors", "say"}"""
+    """the boards searched, then each of their own sites that is read as data: {"found", "errors", "say", "nowhere": why, when nothing at all was read}"""
     r = C.cmd_search(NS(query=query, region=region, source=source, days=days))
     found, errors, sites = r.get("found") or 0, list(r.get("errors") or []), []
     for b in C.rj(C.BOARDS, []) if not query else []:
@@ -51,7 +51,7 @@ def look(query="", region="", source="", days=0, note=lambda **k: None):
                 sites.append(f"{b['name']}: {str(ex)[:60]}")
     for x in errors:
         log.note("search", x, "warn")
-    return {"found": found, "errors": errors, "say": r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else "")}
+    return {"found": found, "errors": errors, "nowhere": "" if sites or r.get("read") else r.get("say", ""), "say": r.get("say", "") + (" Your sites: " + ", ".join(sites) + "." if sites else "")}
 
 
 def shape_of(rub):

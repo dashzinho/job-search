@@ -5,7 +5,7 @@ os.environ["JOBS_STRICT"] = "1"
 os.environ["JOBS_HOME"] = os.environ.get("JOBS_HOME") or tempfile.mkdtemp(prefix="jobs-test-")      # an empty JOBS_HOME too: never their own data
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from app import ai, autopilot as P, autostart, core as C, flow as F, resolve, rounds as R, server as S, store, work, writer as W      # noqa: E402
+from app import ai, autopilot as P, autostart, core as C, feeds, flow as F, resolve, rounds as R, server as S, store, work, writer as W      # noqa: E402
 
 CRITERIA = {"goal": "planning", "min_fit": 70, "rubric": [{"key": "work", "name": "The work", "weight": 100, "guide": ""}], "folder": os.path.join(C.HOME, "applications")}
 
@@ -114,6 +114,17 @@ class Round(unittest.TestCase):
         self.assertIn("slow; try again later.", say)
         self.assertNotIn("..", say)
         self.assertNotIn(": )", say)
+
+    def test_a_round_that_can_look_nowhere_says_so(self):
+        F.look = next(v for o, n, v in self.kept if n == "look")
+        C.wj(C.prof("criteria.json"), {**CRITERIA, "searches": ["plumber"], "country": {"name": "United Kingdom", "code": "GB"}})
+        kept, feeds.key = feeds.key, lambda f: ""
+        try:
+            say = R.go()["say"]
+        finally:
+            feeds.key = kept
+        self.assertIn("Adzuna covers your country and needs a free key", say)
+        self.assertNotIn("0 new postings", say)
 
     def test_a_refused_document_says_where_the_reason_is(self):
         self.look(); self.judge()
