@@ -9,6 +9,7 @@ const STAGES = [["documents", "To decide", "Good fits without a CV and a letter 
   ["go", "Ready to send", "The CV and the letter are written, and the form can be filled in."],
   ["by_hand", "Apply yourself", "A job board or a network, where a program must not apply, or a system that drops what a program sends. Your answers are there to copy. Prepare looks for the same opening on the employer's own page."]];
 const applyUrl = (p) => safeUrl((p.apply || {}).url) || safeUrl(p.url);
+const picture = (p) => (p.auto && p.auto.shot && p.files.some((f) => p.auto.shot.endsWith(f)) ? fileUrl(p, p.auto.shot) : null);         // of its form, filled in
 const fileUrl = (p, path) => `/api/file/${p.id}/${encodeURIComponent(String(path).split(/[\\/]/).pop())}`;
 
 const auto = async (path, body, word) => { const r = await api(path, "POST", body || {}); toast(r.say || word); await render(); pollSoon(); };
@@ -71,7 +72,7 @@ async function openPosting(id) {
   let p;
   try { p = await api("postings/" + id); } catch (e) { if (mine === opening) fail(e); return; } finally { if (mine === opening) box.setAttribute("aria-busy", "false"); }
   if (mine !== opening) return;                                    // another one was opened meanwhile, or this one closed
-  const again = drawn.id === id && drawn.box === box && box.querySelector(".body"), now = JSON.stringify([p, S.writing[id], S.auto, S.writer]);
+  const again = drawn.id === id && drawn.box === box && box.querySelector(".body"), now = JSON.stringify([p, S.writing[id], S.auto.running.endsWith(id) && S.auto, S.writer]);
   if (!(again && (drawn.now === now || (box.contains(document.activeElement) && /TEXTAREA|SELECT|INPUT/.test(document.activeElement.tagName))))) {
     const at = again ? again.scrollTop : 0, wrote = again && drawn.writing && !p.writing.running;
     fill(box, postingView(p));
@@ -82,10 +83,10 @@ async function openPosting(id) {
   if (!beside() && !$("panel").open) $("panel").showModal();
 }
 // the page grew or shrank past the point where a posting stands beside the list
-let wide;
+let wide;                                       // did it, when the jobs were last drawn?
 new ResizeObserver(() => {
-  const was = wide; wide = view === "jobs" ? beside() : undefined;
-  if (was === undefined || wide === undefined || was === wide) return;
+  if (view !== "jobs" || wide === undefined || wide === beside()) return;
+  wide = !wide;
   if (wide) shut($("panel")); else { opened = ""; history.replaceState(null, "", address()); }
   render();
 }).observe($("main"));
@@ -111,10 +112,11 @@ function besideFacts(b) {
 }
 function documents(p) {
   const files = (p.files || []).filter((f) => /\.(pdf|docx)$/i.test(f)), word = files.some((f) => /\.docx$/i.test(f)), w = p.writing || {};
-  if (!files.length && !w.error && !p.write_failed) return null;
+  const missing = !files.length && p.next && p.next.key !== "documents" && S.writer && !w.running;                    // it waits for something else first, and has none
+  if (!files.length && !w.error && !p.write_failed && !missing) return null;
   return h("section", {}, h("h3", {}, "Documents"),
     files.length ? h("div", { class: "flex" }, files.map((f) => away(/_CV\.docx$/i.test(f) ? "CV (your file)" : /_CV\.pdf$/i.test(f) ? (word ? "CV as a PDF, drawn" : "CV") : "Letter", fileUrl(p, f), "btn sm")),
-      p.folder ? button("Folder", () => api(`postings/${p.id}/open-folder`, "POST"), "sm quiet") : null, S.writer && !w.running && p.state !== "applied" ? button("Write them again", () => write([p.id]), "sm quiet") : null) : null,
+      p.folder ? button("Folder", () => api(`postings/${p.id}/open-folder`, "POST"), "sm quiet") : null, S.writer && !w.running && p.state !== "applied" ? button("Write them again", () => write([p.id]), "sm quiet") : null) : missing ? button("Write CV and letter", () => write([p.id]), "sm") : null,
     !w.running && (w.error || p.write_failed) ? h("p", { class: "small bad" }, w.error || "Last time they could not be written: " + p.write_failed.why) : null,
     !w.running && (w.refused || []).length ? h("ul", { class: "small ink2", style: "margin:6px 0 0;padding-left:18px" }, w.refused.slice(0, 6).map((x) => h("li", {}, x))) : null,
     files.length ? besideFacts(p.cv_beside_facts) : null);
@@ -124,15 +126,15 @@ function scoreBars(p) {
   return h("div", { class: "bars" }, S.rubric.filter((d) => d.key in p.scores).map((d) => h("div", { class: "barline" }, h("span", {}, d.name || d.key), h("div", { class: "track" }, h("i", { style: `width:${p.scores[d.key] * 10}%` })), h("span", {}, p.scores[d.key]))));
 }
 function postingView(p) {
-  const n = p.next || {}, sent = p.state === "applied", inPanel = !beside(), picture = p.auto && p.auto.shot && p.files.some((f) => p.auto.shot.endsWith(f)) ? fileUrl(p, p.auto.shot) : null;
+  const n = p.next || {}, sent = p.state === "applied", inPanel = !beside();
   const says = n.word ? cap(n.word) + "." : sent ? cap(sentLine(p)) + "." : p.state === "skipped" ? "Passed over: " + (p.why || "") : p.state === "new" ? "Waits to be scored." : p.failed_why || STATE[p.state];
   const second = (n.key === "go" && p.state === "ready") || n.key === "questions" ? button("Fill in, I press send", () => fillIn(p)) : n.key === "needs_you" && safeUrl(p.needs_at) ? away("Open the page", p.needs_at, "btn") : null;
   const pass = button("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) return; await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); await moveOn(p.id); }, "quiet");
   const note = h("textarea", { "aria-label": "Your note", value: p.note || "", rows: 2, onchange: () => api(`postings/${p.id}/note`, "POST", { note: note.value }).then(() => toast("Note saved"), fail) });
-  const facts = [["How to apply", viaChip(p)], ["Status", sent ? stageChip(p) : STATE[p.state]], ["Scored by", p.judged_by], ["Written by", p.written_by],
-    ["The form", p.auto ? [AUTO_WORD[p.auto.result] || p.auto.result, p.auto.why ? " · " + p.auto.why : "", " (" + p.auto.at + ")", picture ? [" · ", away("picture of it", picture)] : null] : null],
+  const facts = [["How to apply", [viaChip(p), (p.apply || {}).resolved ? " found on the employer's own page" : null]], ["Status", sent ? stageChip(p) : STATE[p.state]], ["Scored by", p.judged_by], ["Written by", p.written_by],
+    ["The form", p.auto ? [AUTO_WORD[p.auto.result] || p.auto.result, p.auto.why ? " · " + p.auto.why : "", " (" + p.auto.at + ")", picture(p) ? [" · ", away("picture of it", picture(p))] : null] : null],
     ["Applied", p.applied_on ? p.applied_on + (p.by ? " · " + p.by : "") : null], ["Proof", p.proof], ["Found", day(p.found) + " on " + (p.source || "?") + (p.published ? " · posted " + p.published : "")]];
-  return [h("header", { class: "head" }, fitBox(p.fit), h("div", { class: "who" }, h("h2", {}, p.title), h("div", { class: "ink2" }, [p.company, p.location].filter(Boolean).join(" · "), applyUrl(p) ? [" · ", away("Open the posting", safeUrl(p.url) || applyUrl(p))] : null)),
+  return [h("header", { class: "head" }, fitBox(p.fit), h("div", { class: "who" }, h("h2", {}, p.title), h("div", { class: "ink2" }, [p.company, p.location].filter(Boolean).join(" · "), safeUrl(p.url) ? [" · ", away("Open the posting", p.url)] : null, applyUrl(p) && applyUrl(p) !== p.url ? [" · ", away("Open its form", applyUrl(p))] : null)),
       inPanel ? h("button", { class: "btn quiet", onclick: closePanel, "aria-label": "Close" }, "✕") : null),
     h("div", { class: "next" }, h("p", {}, says), h("div", { class: "flex" }, p.state === "skipped" ? button("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); await moveOn(p.id); }, "primary") : nextStep(p, true), second, h("div", { class: "spacer" }),
       sent ? (p.auto || {}).result === "sent" ? null : button("Not applied after all", () => notApplied(p), "quiet") : button("I applied", () => applied(p), "quiet"), sent || p.state === "skipped" ? null : pass)),
@@ -160,10 +162,10 @@ const PRIVACY = "Sending accepts the employer's applicant privacy notice in your
 async function reviewOne(id) {
   const p = await api("postings/" + id), given = p.form_answers || {}, drafts = Object.entries(p.form_drafts || {}).filter(([q, d]) => d && d.text && !(d.problems || []).length && !given[q]);
   const send = () => { shut($("sheet")); return auto(`postings/${id}/auto`, { send: true }, "Applying for you. It takes a minute or two; you can leave this page."); };
-  const said = [...Object.entries(given).map(([q, a]) => [q, a]), ...drafts.map(([q, d]) => [q, d.text, "Drafted from your facts and checked against them; you have not read it yet."])];
-  sheet("Send your application to " + p.company + "?", [p.title, " · goes to ", new URL(applyUrl(p)).host],
+  const said = [...Object.entries(given), ...drafts.map(([q, d]) => [q, d.text, "Drafted from your facts and checked against them; you have not read it yet."])];
+  sheet("Send your application to " + p.company + "?", [p.title, applyUrl(p) ? " · goes to " + new URL(applyUrl(p)).host : null],
     h("div", { class: "look" }, h("iframe", { class: "preview", title: "The letter", src: fileUrl(p, p.letter) + "#toolbar=0&view=FitH" }),
-      h("div", {}, h("div", { class: "flex" }, away("The letter in a new tab", fileUrl(p, p.letter), "btn sm"), away("The CV", fileUrl(p, p.cv), "btn sm"), p.auto && p.auto.shot && p.files.some((f) => p.auto.shot.endsWith(f)) ? away("Picture of the form", fileUrl(p, p.auto.shot), "btn sm") : null),
+      h("div", {}, h("div", { class: "flex" }, away("The letter in a new tab", fileUrl(p, p.letter), "btn sm"), away("The CV", fileUrl(p, p.cv), "btn sm"), picture(p) ? away("Picture of the form", picture(p), "btn sm") : null),
         said.length ? [h("h3", {}, "Your answers for this form"), said.map(([q, a, how]) => h("div", { class: "block small" }, h("b", {}, q), h("div", { class: "said" }, a), how ? h("div", { class: "hint" }, how) : null))] : null,
         h("p", { class: "small ink2" }, "Name, contact, permit, notice period and the like come from your profile. Anything the form asks that you have not answered stops it."), h("p", { class: "small ink2" }, PRIVACY))),
     button("Send it for me", send, "primary"), button("Fill in, I press send", () => { shut($("sheet")); return fillIn(p); }));

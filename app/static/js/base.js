@@ -34,6 +34,7 @@ function toast(msg, { bad, undo } = {}) {
   const t = $("toast"), close = () => t.classList.remove("on");
   ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(t);          // over an open dialog, not behind it
   fill(t, h("span", {}, msg), undo ? h("button", { onclick: () => { close(); undo().catch(fail); } }, "Undo") : null, bad ? h("button", { "aria-label": "Close", onclick: close }, "✕") : null);
+  t.setAttribute("role", bad ? "alert" : "status");
   t.className = "toast on" + (bad ? " bad" : "");
   clearTimeout(toastT);
   if (!bad) toastT = setTimeout(close, undo ? 9000 : 3600);
@@ -101,10 +102,11 @@ const areaOpen = (a) => S.setup_to_do.some((t) => t.area === a);
 const address = () => "#" + view + (view === "profile" ? "/" + ui.tab : opened ? "/" + opened : "");
 
 function nav() {
-  const c = S.counts, n = { jobs: c.fit + c.ready + c.needs_him, pipeline: S.in_progress || undefined };
+  const at = [...$("nav").children].indexOf(document.activeElement), c = S.counts, n = { jobs: c.fit + c.ready + c.needs_him, pipeline: S.in_progress || undefined };
   fill($("nav"), VIEWS.map(([k, name]) => h("button", { class: (HOME_OF[view] || view) === k ? "on" : "", "aria-current": (HOME_OF[view] || view) === k ? "page" : null, onclick: () => go(k) }, icon(k), h("span", { class: "lbl" }, name), n[k] !== undefined ? h("span", { class: "n" }, n[k]) : null,
     k === "profile" && (S.setup_to_do.length || S.proposals.length) ? h("span", { class: "dot", title: "Something to settle here" }) : null)));
   $("nav").querySelector(".on").scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (at >= 0) $("nav").children[at].focus();
 }
 function go(v, x) { const to = "#" + v + (x ? "/" + x : v === "profile" ? "/" + ui.tab : ""); if (to === location.hash) render(); else location.hash = to; }
 function arrive() {
@@ -134,9 +136,10 @@ async function render() {
     const body = await DRAW[view]();
     if (mine !== drawing) return;                                    // something else was asked for meanwhile
     const at = (document.activeElement.closest("[data-id]") || { dataset: {} }).dataset.id, bench = $("bench");
-    if (bench && body.id === "bench") { const top = bench.firstChild.scrollTop; bench.firstChild.replaceWith(body.firstChild); bench.firstChild.scrollTop = top; }         // the posting beside the list stays as it is
+    if (bench && body.id === "bench") { const list = () => bench.querySelector(".list"), top = list().scrollTop; bench.firstChild.replaceWith(body.firstChild); list().scrollTop = top; }         // the posting beside the list stays as it is
     else fill(main, chooseAI(), body);
-    if (at && document.activeElement === document.body) (main.querySelector(`[data-id="${at}"]`) || main).focus({ preventScroll: true });
+    if (at && document.activeElement === document.body) (main.querySelector(`a[data-id="${at}"], [data-id="${at}"] a`) || main).focus({ preventScroll: true });
+    wide = view === "jobs" ? beside() : undefined;
     requestAnimationFrame(() => main.querySelectorAll("textarea").forEach(grow));
     if (view === "jobs" && !opened && beside() && main.querySelector(".job")) step(main.querySelector(".job").dataset.id);
     else if (opened) await openPosting(opened);
