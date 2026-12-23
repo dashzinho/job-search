@@ -63,12 +63,10 @@ def write_some(limit, lock=None, note=lambda **k: None):
         note(step=f"writing the CV and the letter for {e['company']} ({i + 1} of {min(limit, len(todo))})")
         r = W.write(e["id"], lock)
         good = r.get("ok", True)
-        rows, x = C.find(e["id"])
-        if good:
-            x.pop("write_failed", None)
-        else:
+        if not good:
+            rows, x = C.find(e["id"])
             x["write_failed"] = {"at": int(time.time()), "why": C.short("; ".join(r.get("refused") or [r.get("say") or ""]), 600)}
-        C.save_ledger(rows)
+            C.save_ledger(rows)
         (written if good else refused).append({"id": e["id"], "title": e["title"], "company": e["company"]})
     return {"written": written, "refused": refused, "left": max(0, len(todo) - limit)}
 

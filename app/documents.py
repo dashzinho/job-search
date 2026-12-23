@@ -91,6 +91,7 @@ def cmd_tailor(a):
     wj(os.path.join(folder, "cv.json"), cv_in); wj(os.path.join(folder, "letter.json"), letter_in)
     e.update({"state": "ready", "folder": folder, "cv": cv_out, "letter": letter_out, "tailored": int(time.time())})
     e.pop("cv_pdf", None)
+    e.pop("write_failed", None)
     if cv_pdf:
         e["cv_pdf"] = cv_pdf
     e.pop("written_by", None)

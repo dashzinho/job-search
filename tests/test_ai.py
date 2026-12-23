@@ -218,12 +218,16 @@ class Documents(WithModel):
     def test_written_checked_and_drawn(self):
         e = posting()
         C.cmd_judge(NS(id=e["id"], fit=None, scores="work=9,reach=9", out="", why="good"))
+        rows, x = C.find(e["id"])
+        x["write_failed"] = {"at": 1, "why": "refused in the last round"}
+        C.save_ledger(rows)
         m = self.model({"cv": {"headline": "As a Data Analyst at Acme I bring ten years at Google."}, "letter": LETTER}, {"cv": CV, "letter": LETTER})
         r = W.write(e["id"])
         self.assertEqual((r["state"], r["tries"]), ("ready", 2))        # the first try said what the facts do not: refused, then fixed
         self.assertIn("stands at the top", m.asked[1])                # the top of the CV is taken from the letter, in a pass of its own
         self.assertIn("THE CHECKER REFUSED", m.asked[2])
         self.assertTrue(os.path.isfile(r["cv"]) and os.path.isfile(r["letter"]))
+        self.assertNotIn("write_failed", C.find(e["id"])[1])            # the page would go on saying they could not be written
 
     def test_any_number_can_be_asked_for_and_two_are_written_at_a_time(self):
         self.model("")
