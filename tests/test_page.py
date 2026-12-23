@@ -161,6 +161,16 @@ class Page(unittest.TestCase):
     def text(self, where="#main"):
         return self.page.locator(where).inner_text()
 
+    def test_why_there_are_no_documents_is_said_only_while_there_are_none(self):
+        for key, said in (("documents", True), ("questions", False)):
+            jid = self.id_of(key)
+            rows, e = C.find(jid)
+            e["write_failed"] = {"at": 1, "why": "a title that is not theirs"}
+            C.save_ledger(rows)
+            self.go(f"jobs/{jid}")
+            self.page.wait_for_selector("#main h3:has-text('Documents')")
+            self.assertEqual("a title that is not theirs" in self.text(), said, key)
+
     # ------------------------------------------------------------ every page
 
     def test_every_page_opens_and_can_be_read_and_reached(self):
