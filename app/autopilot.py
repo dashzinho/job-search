@@ -22,11 +22,12 @@ What the person can switch on, in the app (Autopilot, "How much it does alone") 
     auto.answers    "checked": an answer drafted from their facts that passed the check goes into a form unread
 
 This file decides whether a form may be sent and keeps the books; the browser is formfill.py, run as its own program,
-which knows nothing of rules and only does the mode it is given. The pace is kept small on purpose (criteria.json `auto`:
+which knows nothing of rules and only does the mode it is given. After one send that ended without a confirming page, or at a human check, nothing more is sent alone through that hiring
+system until the person says so on the page (`stopped`, `trust`). The pace is kept small on purpose (criteria.json `auto`:
 a_day 6, per_site_a_day 2, gap_minutes 4): few forms, far apart, is what keeps an applicant welcome.
 
 Never automated: LinkedIn, Indeed, Xing and the job boards themselves (their terms forbid it and the person's account
-there matters more than one application). A site that wants an account first (Workday and the like) stays with the
+there matters more than one application), and Ashby, whose spam protection drops what a program's browser sends. A site that wants an account first (Workday and the like) stays with the
 person unless they switched auto.accounts on. A check that asks who is there (a CAPTCHA) is always theirs."""
 import datetime as dt, json, os, random, re, subprocess, sys, time
 from types import SimpleNamespace as NS
@@ -96,11 +97,25 @@ def set_mail(host, user, secret=None, port=None):
 
 
 def tried():
-    return [x for x in C.rj(TRIED, []) if isinstance(x, dict)][-400:]
+    rows = [x for x in C.rj(TRIED, []) if isinstance(x, dict)]
+    return [x for x in rows[:-400] if x.get("stops")] + rows[-400:]
 
 
-def note(host, jid, mode, result):
-    C.wj(TRIED, tried() + [{"at": int(time.time()), "day": dt.date.today().isoformat(), "host": host, "id": jid, "mode": mode, "result": result}])
+def note(host, jid, mode, result, family="", human=False):
+    stops = mode == "send" and (human or result in ("unsure", "not_sent"))
+    C.wj(TRIED, tried() + [{"at": int(time.time()), "day": dt.date.today().isoformat(), "host": host, "family": family, "id": jid, "mode": mode, "result": result, **({"stops": True} if stops else {})}])
+
+
+def stopped():
+    """the hiring systems nothing is sent through alone any more, each with the send that stopped it"""
+    last = {x.get("family") or x["host"]: x for x in tried() if x.get("stops")}
+    return [{"system": k, "day": x["day"], "id": x["id"], "result": x["result"]} for k, x in last.items()]
+
+
+def trust(system):
+    """the person says the app may send through this hiring system again (the app's page calls this; the command line does not offer it)"""
+    C.wj(TRIED, [{k: v for k, v in x.items() if k != "stops"} if (x.get("family") or x.get("host")) == system else x for x in tried()])
+    return {"stopped": stopped(), "say": f"The app may send through {system} again."}
 
 
 def pace(host, sending):
@@ -124,6 +139,8 @@ def can(packet, window=False):
         return "it has no address to apply at"
     if re.search(NEVER, packet.get("host") or "") or fam == "linkedin":
         return "applications on a job board or a network (LinkedIn and the like) are never automated: their terms forbid it, and your account there matters more than one application. Use the employer's own site when the posting has one."
+    if fam == "ashby":
+        return "Ashby's spam protection can drop what a program's browser sends, without a word: send this one in your own browser. The CV, the letter and your answers are ready to copy"
     if fam in C.ACCOUNT and not packet.get("account_here") and not window and not limits()["accounts"]:
         return f"this site ({fam}) wants an account of yours first: jobs.py auto ID --show opens it in a window where they sign in or make it themselves, and the form is filled from there on"
     return ""
@@ -236,7 +253,10 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
     packet["country"] = ""
     alone = C.gate() is None and not os.environ.get("JOBS_HOST")           # nothing here can check a yes: the chat is where it is given
     may = bool(packet.get("may_send")) or (yes and alone)
-    mode = "dry" if dry else "send" if may else "review" if review else "dry"
+    stop = next((x for x in stopped() if x["system"] == (packet["family"] or packet["host"])), None)
+    if stop and may and not dry and not review:
+        raise C.Refused(f"nothing is sent alone through {stop['system']} since {stop['day']}, when a form there did not go through ({stop['result']}). Open this one in a window and press the button yourself, or allow {stop['system']} again under Autopilot")
+    mode = "dry" if dry else "send" if may and not stop else "review" if review else "dry"
     drafts = packet.pop("form_drafts", None) or {}
     L = limits()
     if mode == "review" or (mode == "send" and L["answers"] == "checked"):  # they read the whole form in the window before they send it, or they said a checked draft may go unread
@@ -255,7 +275,7 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
         job["accounts"] = {"login": acct.get("login") or packet["him"]["email"], "mail": mail(), "theirs": bool(acct) and not vault.get(C.HOME, packet["host"])}
     r = worker(job, (minutes + 12) * 60 if mode == "review" else 900 if job.get("accounts") else 600)
     res, word = r.get("result"), r.get("why") or ""
-    note(packet["host"], jid, mode, res)
+    note(packet["host"], jid, mode, res, packet["family"], bool(r.get("human")))
     made = r.get("acct") or {}
     if made.get("made"):                                                    # an account now exists there: where, which login, and that the keychain has its password. Never the password.
         C.cmd_account(NS(site=packet["host"], company=e["company"], login=made.get("login") or "", password_kept="kept by the app in " + (vault.where() or "the keychain"),
@@ -299,10 +319,10 @@ def one(jid, dry=False, show=None, yes=False, wait=False, again=False, review=Tr
         return {**base, "ok": False, "questions": [q["question"] for q in qs], "say": f"The form for {e['title']} at {e['company']} asks {len(qs)} thing{'s' if len(qs) != 1 else ''} only you can answer: " + "; ".join(q["question"] for q in qs)[:400],
                 "written": written or None,
                 "then": "a fact about them: jobs.py answers set-question \"the question\" \"their answer\". Asked in writing: jobs.py auto draft ID drafts answers from their facts; they read them, and what they accept: jobs.py answers set-question --for ID \"the question\" \"the text\". Then jobs.py auto ID again"}
-    if res == "needs_him":
+    if res in ("needs_him", "not_sent"):
         C.cmd_needs_him(NS(id=jid, why=word[:400], at=r.get("at") or ""))
-        keep(jid, result="needs_him", why=word, shot=r.get("shot"))
-        return {**base, "ok": False, "say": f"{e['title']} at {e['company']} needs you: {word}", "then": "jobs.py auto ID --show opens the form in a window where they can do that step themselves" if not r.get("account") else "jobs.py apply ID (the account path)"}
+        keep(jid, result=res, why=word, shot=r.get("shot"))
+        return {**base, "ok": False, "say": f"{e['title']} at {e['company']} needs you: {word}", "then": f"jobs.py apply {jid} has the address, the files and the answers to copy" if res == "not_sent" else "jobs.py auto ID --show opens the form in a window where they can do that step themselves" if not r.get("account") else "jobs.py apply ID (the account path)"}
     if res == "closed":
         C.close(NS(id=jid), "skipped", why="the posting is no longer open (seen when applying)")
         return {**base, "ok": False, "say": f"{e['title']} at {e['company']} is no longer open: passed over."}
@@ -371,6 +391,9 @@ def queue(limit=5):
             if not packet.get("may_send"):
                 waits += 1
                 continue
+            if any(x["system"] == (packet["family"] or packet["host"]) for x in stopped()):
+                waits += 1
+                continue
             if can(packet) or stage_of(e)[0] not in ("go", "to_check") or (e.get("auto") or {}).get("result") == "failed":
                 continue                                       # it waits for them, or was not understood: not opened again every day
             if done:
@@ -406,7 +429,7 @@ def stage_of(e, accounts=None):
         return "needs_you", "this site wants an account of yours: open it, sign in or make it there yourself, and the form is filled from there on"
     if why:
         return "by_hand", "a job board or network: apply there yourself" if "never automated" in why else why
-    if a.get("result") == "needs_him" and a.get("why") and not e.get("form_questions"):
+    if a.get("result") in ("needs_him", "not_sent") and a.get("why") and not e.get("form_questions"):
         return "needs_you", a["why"] + (": open it, and that step is yours in the window" if "sign-in" in a["why"] or "human" in a["why"] else "")
     if e["state"] == "needs_him" and not e.get("form_questions"):
         return "needs_you", e.get("needs") or "needs you"
@@ -438,7 +461,7 @@ def board():
     L, today = limits(), dt.date.today().isoformat()
     sent = sum(1 for x in tried() if x.get("day") == today and x.get("mode") == "send" and x.get("result") in ("sent", "unsure"))
     return {"postings": rows, "counts": {k: sum(1 for r in rows if r["stage"] == k) for k in ("documents", "to_check", "questions", "go", "needs_you", "by_hand")},
-            "limits": L, "alone": alone(), "sent_today": sent, "rule": C.rule_now(), "busy": locked()}
+            "limits": L, "alone": alone(), "sent_today": sent, "rule": C.rule_now(), "stopped": stopped(), "busy": locked()}
 
 
 def prepare(limit=8, note=lambda **k: None, lock=None, again_days=0):
@@ -524,7 +547,7 @@ def status():
             ready = bool(C.python_with("playwright"))
         except C.Refused:
             ready = False
-    return {"browser_ready": ready, "limits": L, "alone": alone(), "sent_today": sent, "left_today": max(0, L["a_day"] - sent), "today": rows[-20:], "rule": C.rule_now(),
+    return {"browser_ready": ready, "limits": L, "alone": alone(), "sent_today": sent, "left_today": max(0, L["a_day"] - sent), "today": rows[-20:], "rule": C.rule_now(), "stopped": stopped(),
             "needs": None if ready else "the Playwright package (ask them first): python -m pip install playwright. It uses the Chrome or Edge already on the computer."}
 
 

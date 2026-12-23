@@ -194,6 +194,15 @@ def cmd_apply(a):
             "rules": RULES_OF_THE_FORM}
 
 
+def to_copy(e):
+    """what a form usually asks, with their answers, for the person who fills it in themselves"""
+    f, ans = facts(), rj(ANSWERS, {})
+    rows = [("Name", f.get("name")), ("E-mail", f.get("email")), ("Phone", f.get("phone")), ("Where you live", f.get("location")), ("LinkedIn", f.get("linkedin")), ("GitHub", f.get("github"))]
+    rows += [(k.replace("_", " ").capitalize(), v) for k, v in ans.items() if not k.startswith("_")]
+    rows += [*(ans.get("_questions") or {}).items(), *(e.get("form_answers") or {}).items()]
+    return [{"what": k, "say": str(v)} for k, v in rows if str(v or "").strip()]
+
+
 def close(a, state, **more):
     rows, e = find(a.id)
     e.update({"state": state, **more})

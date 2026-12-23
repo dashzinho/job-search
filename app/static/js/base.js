@@ -40,7 +40,7 @@ const stageChip = (p) => h("span", { class: "chip " + ({ replied: "warn", interv
 const lastMove = (p) => { const hst = p.history || []; return (hst[hst.length - 1] || {}).at || p.applied_on || ""; };
 const shortDay = (iso) => { const d = new Date(String(iso).slice(0, 10) + "T12:00:00"); return isNaN(d) ? String(iso || "") : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
 const sentLine = (p) => p.stage === "interview" && p.when ? "Interview " + shortDay(p.when) : p.stage === "closed" ? "closed " + shortDay(lastMove(p)) : "sent " + shortDay(p.applied_on) + (p.waiting_days ? " · " + p.waiting_days + (p.waiting_days === 1 ? " day" : " days") + " without news" : "");
-const AUTO_WORD = { sent: "sent", filled: "filled, not sent", asks: "stopped at a question", needs_him: "needs you", failed: "could not be filled", unsure: "pressed send, no confirmation seen", checked: "looked at" };
+const AUTO_WORD = { sent: "sent", filled: "filled, not sent", asks: "stopped at a question", needs_him: "needs you", failed: "could not be filled", unsure: "pressed send, no confirmation seen", not_sent: "pressed send, the page sent nothing", checked: "looked at" };
 let autoT;
 async function autoFill(id, send) {
   if (send && !confirm("Fill in and send this application for you now? It accepts the employer's applicant privacy notice in your name.")) return;

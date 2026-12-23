@@ -57,6 +57,7 @@
   if (q.get('closed')) { f.remove(); document.getElementById('closed').hidden = false; }
   f.onsubmit = async (e) => {
     e.preventDefault();
+    if (q.get('swallow')) return;                        // a page that does not trust the browser: the press does nothing, and says nothing
     const d = {}; new FormData(f).forEach((v, k) => { d[k] = v instanceof File ? v.name : v; });
     await fetch('/submit', { method: 'POST', body: JSON.stringify(d) });
     document.body.innerHTML = q.get('silent') ? '<p>Hello.</p>' : '<h1>Thank you for applying.</h1><p>We have received your application.</p>';

@@ -7,7 +7,7 @@ const closePanel = () => { $("panel").classList.remove("on"); $("shade").classLi
 let apT, apWas = "";
 const AP_STAGES = [["go", "Ready to go", "Their form can be filled and sent.", "good"], ["questions", "Waiting for an answer", "The form asks something only you can answer. Answered once, it is used on every later form.", "warn"],
   ["needs_you", "Needs you", "A step that is yours: a human check, a sign-in, a code from your mail.", "warn"], ["to_check", "Not looked at yet", "Prepare reads these forms.", ""],
-  ["documents", "Need a CV and a letter", "Write them from the posting (open it), then prepare.", ""], ["by_hand", "Yours to apply to", "A job board or a network: a program must not apply there. Prepare looks for the same opening on the employer's own page.", ""]];
+  ["documents", "Need a CV and a letter", "Write them from the posting (open it), then prepare.", ""], ["by_hand", "Yours to apply to", "A job board or a network: a program must not apply there. Prepare looks for the same opening on the employer's own page. Or a system that drops what a program sends: open the posting, its answers are there to copy.", ""]];
 function apQuestion(p, q, after) {
   const say = async (value, everywhere) => { await api(`postings/${p.id}/answer`, "POST", { question: q.question, value, everywhere }); toast("Saved"); after(); };
   if (q.theirs) return h("div", { class: "field" }, h("label", {}, q.question), h("div", { class: "small ink2" }, "Only you may type this, on the site itself."));
@@ -40,7 +40,9 @@ async function vAutopilot() {
         canGo && !d.rule ? button(`Apply to all ${canGo} for me`, async () => { if (!confirm(`Fill in and send ${canGo} application${canGo > 1 ? "s" : ""} for you now, one after the other? Each accepts that employer's applicant privacy notice in your name.`)) return; await start("session", { send: true }, "Applying for you, one after the other. You can leave this page.")(); }, "primary") : null,
         button("Do a whole round now", start("run", {}, d.rule ? "Looking, scoring, writing, preparing, and sending what your rule covers. This takes a while." : "Looking, scoring, writing and preparing. Nothing is sent. This takes a while."), "")],
       h("div", { class: "spacer" }), h("span", { class: "small ink2" }, `${d.sent_today} sent today · at most ${d.limits.a_day} a day, ${d.limits.per_site_a_day} at one employer`)),
-    h("p", { class: "small ink2", style: "margin:12px 0 0" }, who));
+    h("p", { class: "small ink2", style: "margin:12px 0 0" }, who),
+    d.stopped.map((x) => h("div", { class: "flex small", style: "gap:10px;margin-top:10px" }, h("span", { style: "flex:1;min-width:0" }, `Nothing is sent alone through ${x.system} since ${x.day}: a form there was ${x.result === "not_sent" ? "not taken" : x.result === "unsure" ? "sent without a confirmation" : "stopped by a human check"}. "Open it for me" still works.`),
+      button("Allow it again", async () => { if (!confirm(`Let the app send through ${x.system} again without you at the window?`)) return; const r = await api("autopilot/trust", "POST", { system: x.system }); toast(r.say); render(); }, "sm"))));
   const section = ([key, name, note]) => {
     const ps = d.postings.filter((p) => p.stage === key);
     if (!ps.length) return null;
@@ -129,10 +131,13 @@ async function openPosting(id, again) {
     h("div", { class: "head" }, fitBox(p.fit, true), h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650;font-size:17px" }, p.title), h("div", { class: "t2" }, p.company + (p.location ? " · " + p.location : ""))), h("button", { class: "btn quiet", onclick: closePanel, "aria-label": "Close" }, "✕")),
     h("div", { class: "body" }, trackBox(p), writeBox, scoreBars(p) ? h("div", { class: "card", style: "margin:0 0 14px" }, scoreBars(p)) : null, facts, h("h3", {}, "Your note"), note,
       S.rubric.length ? h("details", { style: "margin-top:14px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "Score it yourself"), h("div", { style: "margin-top:10px" }, judgeForm(p.id, p.scores, () => { closePanel(); render(); }))) : null,
+      (p.to_copy || []).length ? h("details", { style: "margin-top:10px", open: !!p.by_hand }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "Your answers, to copy into a form"),
+        p.by_hand ? h("p", { class: "small ink2" }, p.by_hand + ".") : null,
+        p.to_copy.map((x) => h("div", { class: "flex small", style: "gap:10px;margin-top:6px;flex-wrap:nowrap" }, h("span", { class: "muted", style: "width:34%" }, x.what), h("span", { style: "flex:1;min-width:0;overflow-wrap:anywhere" }, x.say), button("Copy", async () => { await navigator.clipboard.writeText(x.say); toast("Copied"); }, "sm quiet")))) : null,
       p.site_notes ? h("details", { style: "margin-top:10px" }, h("summary", { class: "small ink2", style: "cursor:pointer" }, "What is known about this careers site"), h("div", { class: "posting small" }, p.site_notes.replace(/<!--.*?-->\s*/s, ""))) : null,
       h("h3", {}, "The posting"), h("div", { class: "posting" }, p.text || "(no text was kept)")),
     h("div", { class: "foot" }, applyUrl ? h("a", { class: "btn " + (p.state === "ready" ? "primary" : ""), href: applyUrl, target: "_blank", rel: "noopener noreferrer" }, p.state === "ready" ? "Apply on their site" : "Open the posting") : null,
-      p.state === "ready" ? button("Fill in the form for me", () => autoFill(p.id)) : null,
+      p.state === "ready" && !p.by_hand ? button("Fill in the form for me", () => autoFill(p.id)) : null,
       p.state !== "applied" ? act("I applied", async () => { await api(`postings/${p.id}/applied`, "POST", {}); toast("Marked as applied"); }) : null, h("div", { class: "spacer" }),
       p.state === "applied" ? null : p.state !== "skipped" ? act("Not for me", async () => { const why = prompt("Why not? (helps with the next ones)", ""); if (why === null) throw new Error("Left as it was"); await api(`postings/${p.id}/decline`, "POST", { why }); toast("Passed over"); }, "quiet danger") : act("Restore", async () => { await api(`postings/${p.id}/restore`, "POST"); toast("Back to be scored"); })));
   panel.classList.add("on"); $("shade").classList.add("on"); $("shade").onclick = closePanel;

@@ -104,6 +104,13 @@ the app running for it, without a window. `python jobs.py auto run` does one rou
 you chose, so a round uses some of your plan or your key. What is left is small and honest: a CAPTCHA, a question only you can answer, a site it did not
 understand.
 
+Sending with nobody at the window works on some hiring systems and not on others, and that cannot be promised: several
+screen out browsers driven by a program, and this app does not disguise itself. So it looks whether the press sent
+anything at all. If the page sent nothing, it says so, counts nothing and leaves the posting with you. After one form
+that ended without a confirmation, or at a human check, it sends nothing more by itself through that hiring system until
+you allow it again. Postings on Ashby it leaves to you from the start: your own browser, with the files and your answers
+ready to copy.
+
 The Autopilot page shows where every open posting stands on the way out. "Prepare everything" looks for the
 employer's own form when a posting came from a job board, reads each form without typing anything, gathers what the
 forms ask, and drafts the written answers ("Why do you want to work here?") from your facts, checked against them

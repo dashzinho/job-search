@@ -796,7 +796,7 @@ def run(job):
                 if not check and job.get("accounts") and mode == "check":
                     return out("checked", questions=[], has_send=True, widget=False, behind_account=True, at=page.url)
                 if theirs(page, form, headed and mode != "check") is None:
-                    return out("needs_him", why="the site asks who is there (a human check) before the form: that step is yours" if check else word or "the site wants a sign-in or an account before the form", at="" if page.is_closed() else page.url, account=not check)
+                    return out("needs_him", why="the site asks who is there (a human check) before the form: that step is yours" if check else word or "the site wants a sign-in or an account before the form", at="" if page.is_closed() else page.url, account=not check, human=bool(check))
                 page = newest(ctx, page)
                 page, form, why = seek(ctx, page)
                 if why:
@@ -836,7 +836,7 @@ def run(job):
                     if new is None:
                         new = theirs(page, was, headed)
                     if new is None:
-                        return out("needs_him", why="a human check came up in the middle of the form" if check else word or "the site wants a sign-in in the middle of the form", at="" if page.is_closed() else page.url, account=not check)
+                        return out("needs_him", why="a human check came up in the middle of the form" if check else word or "the site wants a sign-in in the middle of the form", at="" if page.is_closed() else page.url, account=not check, human=bool(check))
                 if new.invalid or (new.errors and {f["n"] for f in new.fields} == {f["n"] for f in form.fields} and new.text[:400] == form.text[:400]):
                     why = "the form refused a page: " + ("; ".join(new.errors)[:240] or "fields marked as wrong")
                     pic = shot(page, job["shots"], "form-refused.png")
@@ -855,7 +855,7 @@ def run(job):
                 send = form.press("send")
             if not send:
                 if form.send_off() and form.widget:
-                    return out("needs_him", why="the form has a human check that did not pass by itself: that step is yours", at=page.url, shot=pic)
+                    return out("needs_him", why="the form has a human check that did not pass by itself: that step is yours", at=page.url, shot=pic, human=True)
                 why = "the form is filled but " + ("its send button stays switched off: something required is missing" if form.send_off() else "no button to send it was found")
                 return hand(why) or out("failed", why=why, at="" if page.is_closed() else page.url, shot=pic)
             if mode == "dry":
@@ -872,7 +872,8 @@ def run(job):
                     return out("sent", by="him", proof=word, at=page.url, shot=shot(page, job["shots"], "form-sent.png"))
                 return out("filled", why="the form was filled and left to you; no confirming page was seen" + (" (the window was closed)" if how == "gone" else ""), at="" if page.is_closed() else page.url, shot=pic)
             nap(0.8, 2.0)
-            pressed = time.time()
+            pressed, left = time.time(), []                         # left: what went out after the press. A page that does not trust a browser may swallow it without a word.
+            ctx.on("request", lambda r: left.append(r.url) if r.resource_type != "ping" and (r.method != "GET" or r.is_navigation_request()) else None)
             send.click(timeout=8000)
             how, word = outcome(page, 45, before, headed)
             if how == "code" and by_mail(page, Form(page), job, pressed, report) is not None:      # the site mailed a code to confirm the application
@@ -881,9 +882,11 @@ def run(job):
             if how == "sent":
                 return out("sent", by="auto", proof=word, at=page.url, shot=after)
             if how in ("human", "code") or (how in ("unsure", "errors") and form.widget):
-                return out("needs_him", why=(word if how in ("human", "code") else "the form has a human check that did not pass by itself") + "; the application is not confirmed as sent", at=page.url, shot=after)
+                return out("needs_him", why=(word if how in ("human", "code") else "the form has a human check that did not pass by itself") + "; the application is not confirmed as sent", at=page.url, shot=after, human=how != "code")
             if how == "errors":
                 return out("failed", why="the form refused to send: " + word, at=page.url, shot=after)
+            if how == "unsure" and not left:
+                return out("not_sent", why="the send button was pressed and the page sent nothing: this site does not take a form from this browser. Do this one in your own browser", at=page.url, shot=after)
             return out("unsure", why="the last button was pressed but no confirming page came", at="" if page.is_closed() else page.url, shot=after)
         finally:
             try:

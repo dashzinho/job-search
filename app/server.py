@@ -102,6 +102,10 @@ def posting(pid):
     b["writing"] = W.STATE.get(e["id"])
     b["files"] = sorted(n for n in os.listdir(folder)) if folder and os.path.isdir(folder) else []
     b["cv_beside_facts"] = C.beside_facts(e)
+    if e["state"] in ("ready", "needs_him"):
+        from . import autopilot as P
+        stage, word = P.stage_of(e)
+        b["by_hand"], b["to_copy"] = word if stage == "by_hand" else None, C.to_copy(e)
     b["site_notes"] = C.notes_of(C.host_of((e.get("apply") or {}).get("url") or e.get("url") or "")) or None if (e.get("apply") or {}).get("url") or e.get("url") else None
     return b
 
@@ -158,6 +162,9 @@ def autopilot(seg, body):
     if act == "alone":
         with LOCK:
             return P.set_alone(str(body.get("what") or ""), body.get("value"))
+    if act == "trust":
+        with LOCK:
+            return P.trust(str(body.get("system") or ""))
     if act == "mail":
         with LOCK:
             return P.set_mail(str(body.get("host") or ""), str(body.get("user") or ""), str(body.get("password") or "") or None, body.get("port"))

@@ -1,6 +1,7 @@
 """python -m unittest tests.test_auto      an application form filled by itself: the decisions, and (when Playwright
 is installed) a real browser on a form served from this computer. Nothing here opens a site on the internet."""
 import json, os, sys, tempfile, threading, unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace as NS
 
@@ -181,6 +182,49 @@ class Around(unittest.TestCase):
         self.assertEqual([q["question"] for q in P.still_open(e)], ["Password"])
         self.assertEqual(e["form_answers"], {"Why do you want to work at Northwind Foods?": "I plan supply."})
         self.assertEqual(P.board()["counts"]["questions"], 1)
+
+    def test_after_one_send_without_a_proof_a_hiring_system_waits_for_them(self):
+        folder = os.path.join(HOME, "applications", "stop")
+        os.makedirs(folder, exist_ok=True)
+        rows = C.ledger()
+        for i, url in enumerate(["https://boards.greenhouse.io/northwind/jobs/1", "https://boards.greenhouse.io/southwind/jobs/2", "https://jobs.lever.co/westwind/3"]):
+            e, _ = C.put(rows, url, "Planner " + "ABC"[i], "Wind " + "ABC"[i], "Bern", "test", "We plan.")
+            e = e or rows[0]
+            e.update({"state": "ready", "fit": 90 - i, "folder": folder, **{k: os.path.join(folder, k + ".pdf") for k in ("cv", "letter")}})
+            open(e["cv"], "wb").close(); open(e["letter"], "wb").close()
+        C.save_ledger(rows)
+        ids, answer, seen = [e["id"] for e in rows], {}, []
+        with mock.patch.object(P, "worker", lambda job, seconds: seen.append((job["packet"]["id"], job["mode"])) or dict(answer)), mock.patch.object(P, "pace", lambda *a: (0, "")):
+            answer.update({"result": "unsure", "why": "no confirming page came"})
+            P.one(ids[0], yes=True)
+            self.assertEqual([x["system"] for x in P.stopped()], ["greenhouse"])
+            with self.assertRaises(C.Refused) as no:                            # another employer on the same system: not sent with nobody watching
+                P.one(ids[1], yes=True, review=False)
+            self.assertIn("greenhouse", str(no.exception))
+            answer.update({"result": "filled"})
+            self.assertEqual(P.one(ids[1], yes=True)["mode"], "review")         # in a window they can still send it themselves
+            answer.update({"result": "sent", "by": "auto", "proof": "Thank you for applying."})
+            self.assertEqual(P.one(ids[2], yes=True)["mode"], "send")           # another system goes on
+            for n in range(450):
+                P.note("example.org", "x", "check", "checked")
+            self.assertEqual([x["system"] for x in P.stopped()], ["greenhouse"])  # it does not run out by itself
+            self.assertEqual(P.board()["stopped"][0]["system"], "greenhouse")
+            P.trust("greenhouse")                                               # their word, from the page
+            self.assertEqual(P.stopped(), [])
+            self.assertEqual(P.one(ids[1], yes=True)["mode"], "send")
+
+    def test_ashby_is_theirs_to_send_in_their_own_browser(self):
+        rows, e = C.find(self.id)
+        e["apply"] = {"method": "application_url", "url": "https://jobs.ashbyhq.com/northwind/1"}
+        C.save_ledger(rows)
+        key, word = P.stage_of(C.find(self.id)[1])
+        self.assertEqual(key, "by_hand")
+        self.assertIn("own browser", word)
+        from app import server
+        p = server.posting(self.id)
+        self.assertEqual(p["by_hand"], word)
+        self.assertIn({"what": "Notice period", "say": "3 months"}, p["to_copy"])
+        self.assertIn({"what": "E-mail", "say": "robin@example.org"}, p["to_copy"])
 
     def test_where_a_program_must_not_apply(self):
         rows, e = C.find(self.id)
@@ -543,6 +587,16 @@ class Browser(unittest.TestCase):
         r = P.one(jid, yes=True)
         self.assertEqual(r["result"], "unsure", r)
         self.assertEqual(C.find(jid)[1]["state"], "failed")
+
+    def test_a_press_that_sends_nothing_is_not_a_sent_application(self):
+        jid = self.posting("form.html?swallow=1")
+        r = P.one(jid, yes=True)
+        self.assertEqual(r["result"], "not_sent", r)
+        self.assertIn("own browser", r["say"])
+        self.assertEqual(GOT["submits"], [])
+        self.assertEqual(C.find(jid)[1]["state"], "needs_him")                  # still open, and theirs
+        self.assertEqual(P.status()["sent_today"], 0)
+        self.assertEqual([x["result"] for x in P.stopped()], ["not_sent"])
 
     def test_a_closed_posting_is_passed_over(self):
         jid = self.posting("form.html?closed=1")

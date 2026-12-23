@@ -214,6 +214,8 @@ What it answers and what you do then:
   send it by hand, and it is still recorded.
 - `failed`: the form was not understood. Fall back to the section below (their own browser, field by field) and
   write what you learn with `jobs.py learn`.
+- `not_sent`: the button was pressed and the page sent nothing. It does not count as an application; the person does this
+  one in their own browser (`jobs.py apply ID` has the files and the answers).
 - `unsure`: the last button was pressed and no confirming page came. Look in the application mailbox for a
   confirmation before anything is tried again; never send twice.
 
@@ -222,6 +224,9 @@ How it stays welcome on a careers site, and what it will not do:
   a field hidden from people is a trap for programs and is left alone, which is the whole of passing one.
 - It never tries to get past a check, a sign-in or a block, and neither do you: no altered browser fingerprint, no
   proxies, no CAPTCHA solving. A site that asks who is there gets the person.
+- After one `unsure`, `not_sent` or human check, nothing more is sent alone through that hiring system (`stopped` in
+  `jobs.py auto status`). Only the person lifts it, in the app (Autopilot). Forms there still open in a window.
+- Postings on Ashby are never filled by the app: it can drop what a program sends without a word.
 - Few forms, far apart: at most 6 a day and 2 a day at one employer, minutes between two (`criteria.json` `auto`:
   `a_day`, `per_site_a_day`, `gap_minutes`). Never raise these on your own.
 - Never LinkedIn, Indeed, Xing or a job board's own apply button: their terms forbid a program, and the person's
