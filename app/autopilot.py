@@ -20,6 +20,7 @@ What the person can switch on, in the app (Autopilot, "How much it does alone") 
     auto.accounts   the app makes the account a career site wants, with their e-mail and a password of its own making kept by
                     the computer's keychain, accepts that site's terms for them, and signs in from then on (account.py)
     auto.answers    "checked": an answer drafted from their facts that passed the check goes into a form unread
+    auto.linkedin   an agent may read LinkedIn's pages in their browser (linkedin.py; the switch is under Sources)
 
 This file decides whether a form may be sent and keeps the books; the browser is formfill.py, run as its own program,
 which knows nothing of rules and only does the mode it is given. After one send that ended without a confirming page, or at a human check, nothing more is sent alone through that hiring
@@ -56,7 +57,7 @@ def mail():
 def alone():
     """what the person switched on, in words, for the page and for an agent that asks"""
     L, m = limits(), C.criteria().get("mail") or {}
-    return {"accounts": L["accounts"], "answers": L["answers"], "keychain": vault.where() or None,
+    return {"accounts": L["accounts"], "answers": L["answers"], "linkedin": C.reads_linkedin(), "keychain": vault.where() or None,
             "mail": {"host": m.get("host"), "user": m.get("user"), "ready": bool(mail())} if m.get("host") else None}
 
 
@@ -70,6 +71,8 @@ def set_alone(what, value):
         a["accounts"] = bool(value)
     elif what == "answers":
         a["answers"] = "checked" if value in (True, "checked") else "ask"
+    elif what == "linkedin":
+        a["linkedin"] = value is True
     else:
         raise C.Refused("no such switch")
     c["auto"] = a

@@ -9,8 +9,8 @@ It is built to be used two ways at once, on the same data:
 - **by you**, in the browser. Mostly you say what you want in a sentence ("no consulting jobs", "write the CV for
   the top three", "what needs me?") and read what comes back;
 - **by an AI agent** working for you (Claude Code, Codex): it can run everything through a command line and
-  a local API, and adds what the app cannot do alone: read LinkedIn in your browser, fill in application forms.
-  `SKILL.md` is its manual.
+  a local API, and adds what the app cannot do alone: read a job site that only opens in your browser, fill in
+  application forms. `SKILL.md` is its manual.
 
 Nothing leaves your computer except the searches themselves and what the agent on your computer sends to its own
 model. There is no account and no server elsewhere.
@@ -128,7 +128,10 @@ Where it looks is yours too. Ask it to "find places to look" (in the conversatio
 the job boards of your country and field and the employers that hire people like you, tries each one, and keeps
 those it can read by itself: employers' own job boards (Greenhouse, Lever, Ashby, SmartRecruiters, Workable,
 Recruitee, Personio, Workday) anywhere in the world, and job boards whose pages can be read plainly. Boards that
-only open in a browser are saved for your agent (Claude Code, Codex) to read, as is LinkedIn.
+only open in a browser are saved for your agent (Claude Code, Codex) to read.
+
+LinkedIn is off until you switch it on (Sources). An agent can read it in your own browser, but LinkedIn's rules forbid
+that, and it can restrict or close your account for it. A posting you found there yourself you can always add by hand.
 
 Built in besides, switched on by themselves for the country you look in (you can switch each one off under Sources):
 

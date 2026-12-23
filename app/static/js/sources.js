@@ -14,8 +14,12 @@ async function vSources() {
       x.has_key ? button("Forget it", async () => { await api("sources/key", "POST", { name: x.name, forget: true }); toast("Forgotten"); render(); }, "quiet danger sm") : null) : null;
     return h("label", { class: "flex", style: "align-items:flex-start;margin:10px 0;cursor:pointer;flex-wrap:nowrap" }, box, h("div", {}, h("b", {}, x.label), h("div", { class: "small ink2" }, x.what), key));
   };
+  const lin = h("input", { type: "checkbox", checked: (c.auto || {}).linkedin !== false, onchange: async () => {
+    if (lin.checked && !confirm("LinkedIn's rules forbid programs that read its pages, an AI in your own browser included. It can restrict or close your account for it. Switch it on all the same?")) { lin.checked = false; return; }
+    try { await api("autopilot/alone", "POST", { what: "linkedin", value: lin.checked }); toast(lin.checked ? "An agent may read LinkedIn for you" : "LinkedIn is not read"); } catch (e) { toast(e.message); }
+    render(); } });
   const builtIn = [mine.length ? mine.map(board) : h("p", { class: "small ink2" }, land ? `No built-in board covers ${land} yet: your own sites and the places found for you below are what is read.` : "Say which country you look in (Profile, What you want) to see the boards for it."),
-    h("div", { class: "flex", style: "align-items:flex-start;margin:10px 0;flex-wrap:nowrap" }, h("span", { style: "width:13px" }), h("div", {}, h("b", {}, "LinkedIn"), h("div", { class: "small ink2" }, "Not read by the app. Only an agent that can drive your browser reads it, with your own sign-in."))),
+    h("label", { class: "flex", style: "align-items:flex-start;margin:10px 0;cursor:pointer;flex-wrap:nowrap" }, lin, h("div", {}, h("b", {}, "LinkedIn"), h("div", { class: "small ink2" }, "Not read by the app: an agent that can drive your browser reads it, with your own sign-in, once a day at most. LinkedIn's rules forbid this, and it can restrict or close your account for it. A posting you found there yourself can always be added by hand."))),
     elsewhere.length ? h("p", { class: "small muted" }, "For other countries: " + elsewhere.map((x) => `${x.label} (${x.countries.join(", ")})`).join(", ") + ".") : null];
   const name = h("input", { type: "text", placeholder: "A name, e.g. Acme careers", style: "flex:1;min-width:170px" });
   const url = h("input", { type: "url", placeholder: "The address of your search there, filters included (a bookmark)", style: "flex:2;min-width:250px" });

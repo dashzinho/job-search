@@ -38,7 +38,7 @@ from . import store
 from .base import (DIR, ROOT, HOME, data, LEDGER, STATES, HOST, rj, _mend, obj, JSON_AGAIN, wj, save_profile, PROFILE, prof, facts, criteria, ANSWERS, PROJECTS,
     LAYOUT, layout, ledger, save_ledger, Refused, fold, find, python_with, PLAIN, slug, BOARDS, BOARD_NOTES)
 from .postings import (plainly_not, is_firm, sweep, key_of, FIRM_WORDS, firm, bare, same_title, twin_of, put, cmd_add, JUDGE_KEYS, rubric, fit_of, cmd_next,
-    cmd_judge, cmd_rejudge)
+    reads_linkedin, cmd_judge, cmd_rejudge)
 from .checks import (STOP, COMMON_CAPS, corpus_of, TELL, MONTHS, LETTER_WORD, language_of, date_in, GERMAN, german, special_tokens, supported,
     unsupported, words, title_words, names_target, NOT_THEIRS, claimed, check_cv, check_letter)
 from .search import (UA, feed, feed_text, plain, keep_new, PROGRESS, progress)

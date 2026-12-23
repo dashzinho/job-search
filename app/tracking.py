@@ -1,7 +1,7 @@
 """After it is sent: the stages of an application, following up, the counts, and the answers forms ask for."""
 import datetime as dt, os, re
 
-from .base import (ANSWERS, DIR, Refused, STATES, criteria, find, ledger, rj, save_ledger, save_profile)
+from .base import (ANSWERS, DIR, Refused, STATES, criteria, data, find, ledger, rj, save_ledger, save_profile, wj)
 from .applying import (rule_now)
 
 
@@ -98,7 +98,17 @@ def cmd_status(a):
     say = (f"{c['applied']} applied, {c['ready']} ready with CV and letter, {c['fit']} judged a fit and waiting for their documents, {c['new']} not judged yet, "
            f"{c['needs_him']} need you, {c['skipped']} passed over.")
     r = rule_now()
-    return {"counts": c, "answers_missing": missing, "say": say, "rule": r or "none: each application needs your yes"}
+    return {"counts": c, "answers_missing": missing, "say": say, "rule": r or "none: each application needs your yes", **told_of_linkedin()}
+
+
+def told_of_linkedin():
+    """reading LinkedIn became a switch: somebody whose profile is older keeps it on, and hears of the risk once"""
+    c, seen = criteria(), rj(data("linkedin.json"), {})
+    if not c.get("goal") or "linkedin" in (c.get("auto") or {}) or seen.get("told"):
+        return {}
+    wj(data("linkedin.json"), {**seen, "told": dt.date.today().isoformat()})
+    return {"tell_them": "Reading LinkedIn is still on for them, as before. LinkedIn's rules forbid programs that read its pages, an AI in their own browser included, and it can restrict or close an account for it. "
+                         "Ask them once whether it stays on; the switch is theirs, in the app under Sources."}
 
 
 def answers_now():

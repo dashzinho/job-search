@@ -9,7 +9,8 @@ tools and this file gives you what to run and takes what comes back:
   save                 the script to run once at the end: writes what was kept to his Downloads folder
   take                 reads that file into the ledger and deletes it
 
-Read only. Nothing here applies, saves a job, messages, connects or reacts. LinkedIn does not like automation: one run
+Only while the person has it switched on (Sources, on the page; off for somebody new): LinkedIn's rules forbid it.
+Read only. Nothing here applies, saves a job, messages, connects or reacts. One run
 a day at most, the pauses stay in, and when the page script answers STOP (LinkedIn asks who is there) the run is over
 and he is told. Never try to get past a check."""
 import argparse, glob, json, os, re, time, urllib.parse
@@ -30,7 +31,14 @@ def js(name, cfg=None):
     return "await " + (s.strip().replace("(CFG)", "(" + json.dumps(cfg, ensure_ascii=False) + ")") if cfg is not None else s.strip())
 
 
+def allowed():
+    if not J.reads_linkedin():
+        raise J.Refused("reading LinkedIn is switched off. Its rules forbid programs that read its pages, an AI in their own browser included, and it can restrict or close an account for it: only the person switches it on, in the app under Sources. "
+                        "A posting they found there themselves can always be added by its text")
+
+
 def cmd_plan(a):
+    allowed()
     c = J.criteria()
     last = J.rj(LAST, {})
     if not a.force and time.time() - last.get("ran", 0) < 20 * 3600:
@@ -55,6 +63,7 @@ def cmd_plan(a):
 
 
 def cmd_script(a):
+    allowed()
     c = J.criteria()
     return {"javascript": js("linkedin_page.js", {"not": c.get("not", []), "notco": c.get("not_companies", []), "any": c.get("title_any", []), "max": PER_PAGE, "run": PER_RUN})}
 

@@ -143,6 +143,11 @@ def cmd_next(a):
             "criteria": {k: c[k] for k in JUDGE_KEYS if k in c}, "next": how}
 
 
+def reads_linkedin():
+    """may LinkedIn's pages be read for them? Off for somebody new until they switch it on; a profile from before the switch keeps what it had"""
+    return (criteria().get("auto") or {}).get("linkedin") is not False
+
+
 def cmd_judge(a):
     rows, e = find(a.id)
     rub = rubric()

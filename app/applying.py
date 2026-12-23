@@ -427,7 +427,7 @@ def cmd_setup(a):
     blank = [k for k, v in ans.items() if not k.startswith("_") and not str(v).strip()]
     steps = [
         ("who you are", "about", bool(f.get("name") and f.get("experience")),
-         "His CV: a file of his, or his LinkedIn profile read in his own browser (linkedin.com/in/me/details/experience/, /education/, /skills/). Write facts.json from it in his words and read it back to him; only what he confirms stays.",
+         "His CV: a file of his, or his LinkedIn profile saved as a PDF by him (on his profile: More, Save to PDF). Write facts.json from it in his words and read it back to him; only what he confirms stays.",
          "facts.json"),
         ("where applications are sent from", "about", bool(f.get("email")), "Which e-mail address and phone number go on applications?", "facts.json: email, phone"),
         ("what you want", "want", bool(c.get("goal")), "In his own words: what kind of work, in which sectors, and what he wants it to lead to. Keep his words as criteria.goal.", "criteria.json: goal"),

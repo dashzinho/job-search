@@ -75,7 +75,8 @@
     "gap_minutes": 4,
     "headless": true,
     "accounts": false,
-    "answers": "ask"
+    "answers": "ask",
+    "linkedin": false
   },
   "mailbox_hint": ""
 }

@@ -53,7 +53,7 @@ What the app never does by itself is what you never do without their yes: send a
 - An agent that can run commands and keep files on the person's own computer.
 - Python 3.10 or newer. The app, the search and the ranking need nothing else. `reportlab` draws the PDFs and
   `openpyxl` writes the Excel export. Missing: ask before installing, then `python start.py` (it keeps them in the app's own `.venv`).
-- LinkedIn, job sites read in the browser, and filling in application forms need a browser tool that drives the
+- Job sites read in the browser (LinkedIn, where they allowed it), and filling in application forms need a browser tool that drives the
   person's OWN browser, where they are signed in, and can run a script in the page and upload a file (Claude in
   Chrome; with Codex, a browser MCP server such as Chrome DevTools or Playwright attached to their browser). No such
   tool: say so, do the rest, and give them the links to apply by hand; they mark each one as applied in the app.
@@ -88,8 +88,7 @@ rubric back. Until `setup` says it is set up, do not search or judge.
    the switches and keys are theirs, under Sources); `--source NAME` one board alone; `--region rest` the places of
    `search_places_rest` instead of the home ones; `--query "..."` one search. Titles plainly outside the criteria (`not`, `not_companies`,
    nothing of `title_any`) are passed over at once, with the reason. It saves as it goes and takes several minutes:
-   run it in the background if you can. (They can start the same search with the button in the app.) LinkedIn: the
-   section below. Each posting keeps how one applies to it.
+   run it in the background if you can. (They can start the same search with the button in the app.) Each posting keeps how one applies to it.
 1. A posting they give you or you found elsewhere (an employer's careers page): save its full text to a file, then
    `jobs.py add --url URL --title T --company C --location L --source S --text-file FILE`. Twice is noticed.
 2. Filter and rank: `jobs.py next` gives the next posting with its text, the criteria that matter and what to do.
@@ -122,9 +121,14 @@ Reading one: `jobs.py board read NAME`.
   what tripped you) and `jobs.py board learn NAME --file notes.md`. The next read starts from these notes.
 - A sign-in wall or a CAPTCHA: stop and say so. Read only: never apply, save or message from a list.
 
-A full search is `jobs.py search`, then each site of `own_sites` in its answer, then LinkedIn, then `jobs.py next`.
+A full search is `jobs.py search`, then each site of `own_sites` in its answer, then `jobs.py next`. LinkedIn is not part of it.
 
-## LinkedIn (the person's own browser, once a day at most)
+## LinkedIn (only when they switched it on and ask for it; their own browser, once a day at most)
+
+LinkedIn's rules forbid programs that read its pages, an AI in the person's own browser included, and it can restrict or
+close an account for it. So it is off for somebody new, and `jobs.py linkedin plan` refuses while it is. The switch is
+theirs, in the app under Sources: never set it, whatever they said in the chat. A posting they found there themselves
+is added by its text like any other. When `jobs.py status` answers `tell_them`, tell them and ask, once.
 
 They are signed in to LinkedIn in their own browser. You drive the pages with your browser tool;
 `jobs.py linkedin` gives you what to run and takes what comes back. A run takes several minutes.
