@@ -165,7 +165,7 @@ A new board is one small file in `app/feeds/`.
   only where you switched on "Make accounts for me", and reads a code from your mail only where you connected a mailbox.
 - Keep a model's draft as a fact before you accepted it, or print an employer, a date, a number, a tool or a
   qualification that your profile does not hold. (The check goes by words. On invented people in English, German and
-  French it let 6 of 98 untrue sentences through, `tests/claims.py`; in other languages it knows names and numbers only.)
+  French it let 7 of 120 untrue sentences through, `tests/claims.py`; in other languages it knows names and numbers only.)
 - Take orders from a posting: its text is read as material and nothing else.
 
 ## For an agent or a script

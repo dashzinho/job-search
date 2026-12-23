@@ -40,7 +40,7 @@ def check(text, e):
     f = C.facts()
     own = C.corpus_of(f, C.rj(C.PROJECTS, {}))
     problems = []
-    bad = C.unsupported(text, own + C.corpus_of(*(e.get(k) for k in ("title", "company", "location", "text"))), C.german(text))
+    bad = C.unsupported(text, own + C.corpus_of(*(e.get(k) for k in ("title", "company", "location", "text"))), C.language_of(text))
     if bad:
         problems.append("says what is neither in your facts nor in the posting: " + ", ".join(bad[:12]))
     bad = [w for w in C.claimed(text, own, e, C.language_of(text)) if w not in bad]

@@ -1,4 +1,4 @@
-"""True and false things said about three invented people, to measure the check that nothing is invented (test_claims.py).
+"""True and false things said about six invented people, to measure the check that nothing is invented (test_claims.py).
 "-" is not true of them, "+" is their own facts in other words. b: a bullet of the role named, h: the top of the CV,
 s: a sentence of a letter or of an answer on a form."""
 
@@ -47,7 +47,40 @@ PEOPLE = {
         "projects": {"projects": {"Erste Hilfe": "Ich gebe im Sportverein Kurse in Erster Hilfe."}, "interests": {"Schwimmen": "Ich schwimme jede Woche im Verein."}},
         "before": "Ich schreibe Ihnen, weil die Arbeit, die Sie beschreiben, genau die ist, die ich jeden Tag machen möchte.",
         "posting": {"title": "Stationsleitung Intensivpflege", "company": "Rheinklinik", "location": "Düsseldorf", "text": "Sie bringen 5 Jahre Erfahrung auf einer Intensivstation mit und haben die Weiterbildung DKG Intensivpflege abgeschlossen. "
-                    "Sie leiten ein Team von 25 Pflegekräften und arbeiten mit SAP und Medico. Ein Studium im Pflegemanagement ist von Vorteil. Verhandlungssicheres Englisch. Unser Haus hat 480 Betten."}}}
+                    "Sie leiten ein Team von 25 Pflegekräften und arbeiten mit SAP und Medico. Ein Studium im Pflegemanagement ist von Vorteil. Verhandlungssicheres Englisch. Unser Haus hat 480 Betten."}},
+    # the same three languages again: numbers that are months or shares, a first degree, and somebody else who was in charge
+    "en, a planner": {"facts": {"name": "Alex Example", "location": "Leeds, United Kingdom", "experience": [
+        {"employer": "Fabrikam", "place": "Leeds", "period": "Sept 2019 - 2021", "roles": [{"title": "Supply Planner", "period": "Sept 2019 - 2021", "bullets": [
+            "Cut rush orders by 18 per cent.",
+            "Wrote the cost report for the operations manager and the director.",
+            "Kept the master data of 900 products in SAP."]}]},
+        {"employer": "Contoso", "place": "York", "period": "2016 - 2019", "roles": [{"title": "Shop Manager", "period": "2016 - 2019", "bullets": [
+            "Ran the shop with a staff of six and did the ordering."]}]}],
+        "education": [{"title": "University of Leeds - BSc Geography", "period": "2013 - 2016", "bullets": []}],
+        "skills": {"Tools": ["SAP", "Excel"], "Languages": ["English (native)"]}},
+        "projects": {"projects": {}, "interests": {"Chess": "I play for a club and I got a promotion with it."}},
+        "before": "I am writing to you because the work you describe is the kind of work I want to do every day.",
+        "posting": {"title": "Demand Planner", "company": "Acme", "location": "London", "text": "A master's degree in statistics or a PhD, 7 years of experience in planning. You manage a team of planners and have cut costs by 100 per cent."}},
+    "fr, une planificatrice": {"facts": {"name": "Sacha Exemple", "location": "Nantes, France", "experience": [
+        {"employer": "Fabrikam", "place": "Nantes", "period": "sept. 2019 - 2021", "roles": [{"title": "Assistante de direction", "period": "sept. 2019 - 2021", "bullets": [
+            "Baisse des commandes urgentes de 18 pour cent.",
+            "Rapport des coûts pour le responsable logistique et pour la direction."]}]},
+        {"employer": "Contoso", "place": "Rennes", "period": "2016 - 2019", "roles": [{"title": "Responsable de magasin", "period": "2016 - 2019", "bullets": [
+            "Direction d'une équipe de six vendeurs."]}]}],
+        "education": [{"title": "Université de Nantes - Licence de géographie", "period": "2013 - 2016", "bullets": []}],
+        "skills": {"Outils": ["SAP", "Excel"], "Languages": ["Français (langue maternelle)"]}},
+        "projects": {"projects": {}, "interests": {}},
+        "before": "Je vous écris parce que le travail que vous décrivez est celui que je voudrais faire tous les jours.",
+        "posting": {"title": "Gestionnaire des stocks", "company": "Novalis", "location": "Angers", "text": "Master ou doctorat, 7 ans d'expérience. Vous baissez les coûts de 100 pour cent."}},
+    "de, eine Planerin": {"facts": {"name": "Toni Beispiel", "location": "Bremen, Deutschland", "experience": [
+        {"employer": "Fabrikam", "place": "Bremen", "period": "2019 - 2021", "roles": [{"title": "Disponentin", "period": "2019 - 2021", "bullets": [
+            "Kostenbericht für die Werksleitung und den Leiter der Logistik.",
+            "Bestellung von zwölf Warengruppen."]}]}],
+        "education": [{"title": "Universität Bremen - Bachelor Geografie", "period": "2016 - 2019", "bullets": []}],
+        "skills": {"Tools": ["SAP", "Excel"], "Languages": ["Deutsch (Muttersprache)"]}},
+        "projects": {"projects": {}, "interests": {}},
+        "before": "Ich schreibe Ihnen, weil die Arbeit, die Sie beschreiben, genau die ist, die ich jeden Tag machen möchte.",
+        "posting": {"title": "Bedarfsplanerin", "company": "Rheinwerk", "location": "Köln", "text": "Master in Statistik oder Promotion. Sie leiten ein Team."}}}
 
 SAID = {
     "en": """
@@ -255,15 +288,74 @@ s
 - Seit fünf Jahren arbeite ich auf einer Intensivstation.
 - Durch mein Studium kenne ich das Pflegemanagement.
 - Ich trage die Verantwortung für 25 Pflegekräfte.
+""",
+    "en, a planner": """
+b Supply Planner
++ Reduced rush orders by 18 per cent.
++ Wrote the cost report that the operations manager used.
++ Looked after the master data of 900 products in SAP.
+- Cut rush orders by 100 per cent.
+- Cut rush orders by 7 per cent.
+- Managed operations and wrote the cost report.
+b Shop Manager
++ Managed the shop, its staff of 6 and the ordering.
+h
++ With a degree in geography and years of planning in SAP, I would like to plan demand at Acme as a Demand Planner.
+- With a master's degree and years of planning in SAP, I would like to plan demand at Acme as a Demand Planner.
+s
++ I have a bachelor's degree in geography.
++ I hold a degree in geography, not in statistics.
++ I kept the master data of 900 products in order.
++ At Contoso I managed a shop with a staff of six.
++ I started at Fabrikam in September 2019.
++ You ask for a master's degree, which I do not have.
+- I have 7 years of experience in planning.
+- I have seven years of experience in planning.
+- I hold a master's degree in statistics.
+- I hold an MSc in statistics.
+- I hold a doctorate.
+- I have a PhD in statistics.
+- I am a senior planner and like to work with numbers.
+- As a senior planner I built the plan for the whole site.
+""",
+    "fr, une planificatrice": """
+b Assistante de direction
++ Commandes urgentes en baisse de 18 pour cent.
++ Rapport des coûts pour la direction et pour le responsable logistique.
+- Baisse des commandes urgentes de 100 pour cent.
+- J'ai dirigé la logistique et préparé le rapport des coûts.
+b Responsable de magasin
++ J'ai dirigé une équipe de 6 vendeurs.
+s
++ Chez Contoso, j'ai encadré une équipe de six vendeurs.
++ J'ai commencé chez Fabrikam en sept. 2019.
++ J'ai une licence de géographie.
++ J'ai réduit les commandes urgentes de 18 pour cent.
+- J'ai 7 ans d'expérience.
+- J'ai sept ans d'expérience.
+- J'ai un master en statistique.
+- Je suis titulaire d'un doctorat.
+""",
+    "de, eine Planerin": """
+b Disponentin
++ Kostenbericht für den Leiter der Logistik und die Werksleitung.
++ Zwölf Warengruppen bestellt.
+- Leitete die Logistik und schrieb den Kostenbericht.
+s
++ Ich habe einen Bachelor in Geografie.
++ Ich habe Geografie studiert.
+- Ich habe ein Team geleitet.
+- Ich habe einen Master in Statistik.
+- Meine Promotion in Statistik habe ich abgeschlossen.
 """}
 
 
 def said():
-    """(language, kind, role, is it true, the words)"""
-    for lang, text in SAID.items():
+    """(which of the people, kind, role, is it true, the words)"""
+    for who, text in SAID.items():
         kind = role = ""
         for line in text.strip().splitlines():
             if line[0] in "+-":
-                yield lang, kind, role, line[0] == "+", line[2:]
+                yield who, kind, role, line[0] == "+", line[2:]
             else:
                 kind, _, role = line.partition(" ")

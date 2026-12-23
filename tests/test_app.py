@@ -387,7 +387,7 @@ class OtherLanguages(unittest.TestCase):
         text = "Ich habe die Planung und die Steuerung der Lieferungen für das Werk übernommen und mit dem Einkauf abgestimmt, SAP und 12 Lieferanten."
         self.assertTrue(C.german(text))
         self.assertFalse(C.german("I planned and steered the deliveries for the plant and agreed them with purchasing."))
-        self.assertEqual(C.unsupported(text, " sap 12 ", de=True), [])                 # only the number and the abbreviation are facts
+        self.assertEqual(C.unsupported(text, " sap 12 ", "de"), [])                 # only the number and the abbreviation are facts
         self.assertIn("Lieferungen", C.unsupported(text, " sap 12 "))                  # read as English, every noun would be one
 
     def test_names_keep_their_letters_in_file_names(self):
